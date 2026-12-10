@@ -1,0 +1,34 @@
+# Instructions for AI coding assistants
+
+These rules apply to any AI assistant working in this repository (Codex, Cursor, Gemini CLI, Copilot, Claude, others).
+The full human-readable rules are in [CONTRIBUTING.md](CONTRIBUTING.md); this file is the short, binding version.
+
+## Commits (enforced by hooks and CI)
+
+- Format: `<type>(<scope>): <summary>`, Conventional Commits 1.0. Imperative, lowercase summary, no period,
+  at most 72 characters.
+- Types: `feat fix docs refactor test perf data exp chore ci`.
+- Scopes: `env notebook corpus index retrieve answer check eval experiment docs`
+  (`corpus`=cell 1, `index`=cell 2, `retrieve`=cell 3, `answer`=cell 4, `check`=cell 5, `eval`=cell 6).
+- One logical change per commit. If a task needs several changes, make several commits, in an order where each
+  commit leaves the notebook runnable.
+- Breaking changes (chunk ID format, function signatures, saved artifact formats): `!` after the scope and a
+  `BREAKING CHANGE:` footer.
+- Never use `--no-verify`. Never commit notebook outputs, model weights (`models/`), `.venv/` or `artifacts/`.
+
+## Code
+
+- Environment: `uv` only (`uv sync`, `uv add <pkg>`, `uv run ...`). After adding a dependency, regenerate
+  `requirements.txt` with
+  `uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt`
+  in the same commit.
+- Language for code, comments, docstrings and markdown cells: English.
+- Every function has a docstring with arguments, return value and side effects. Every code cell is preceded by a
+  markdown cell that states purpose, inputs, outputs and how to modify it.
+- Keep these contracts stable unless the change is declared breaking:
+  - `chunks` DataFrame columns: `chunk_id, source_id, location, char_start, char_end, page, heading, text`.
+  - `chunk_id` format: `<source_id>::c<NNN>`.
+  - Encoder: `fit(texts) -> self`, `encode(texts) -> np.ndarray` of shape `(n, d)` with L2-normalized rows.
+  - `retrieve(question, k) -> list[dict]`, `answer(question) -> dict` (see notebook cells 3 and 4).
+- Do not edit `data/eval/heldout_questions.jsonl` to improve scores. It is frozen before tuning.
+- Do not fabricate model outputs or evaluation results. Run the notebook to get them.
