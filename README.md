@@ -22,7 +22,7 @@ cells required by the course's
 How a question flows through the system:
 
 ```mermaid
-flowchart TD
+flowchart TB
     A["data/corpus/<br/>.md · .txt · .pdf"] -->|"Cell 1: split into passages<br/>with IDs and locations"| B["CHUNKS<br/>passage table"]
     B -->|"Cell 2: encoder<br/>text → vectors"| C["INDEX<br/>matrix, one row per passage"]
     Q(["Question"]) --> R["Cell 3: retrieve()<br/>top 3 passages by cosine similarity"]
