@@ -4,7 +4,7 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 
 accelerate==1.16.0
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 annotated-doc==0.0.7
     # via typer
 annotated-types==0.8.0
@@ -95,8 +95,8 @@ httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscrip
 huggingface-hub==2.6.0
     # via
     #   accelerate
-    #   cited-chatbot-capstone
     #   kernels
+    #   liar-liar-chatbot
     #   tokenizers
     #   transformers
 idna==3.21
@@ -108,8 +108,8 @@ idna==3.21
     #   requests
 ipykernel==7.4.0
     # via
-    #   cited-chatbot-capstone
     #   jupyterlab
+    #   liar-liar-chatbot
 ipython==9.19.1
     # via ipykernel
 ipython-pygments-lexers==1.2.0
@@ -168,7 +168,7 @@ jupyter-server==2.21.2
 jupyter-server-terminals==0.5.4
     # via jupyter-server
 jupyterlab==4.6.7
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 jupyterlab-pygments==0.3.0
     # via nbconvert
 jupyterlab-server==2.29.0
@@ -199,8 +199,8 @@ nbclient==0.11.0
     # via nbconvert
 nbconvert==7.17.2
     # via
-    #   cited-chatbot-capstone
     #   jupyter-server
+    #   liar-liar-chatbot
 nbformat==5.11.1
     # via
     #   jupyter-server
@@ -217,7 +217,7 @@ notebook-shim==0.2.4
 numpy==2.4.6 ; python_full_version < '3.12'
     # via
     #   accelerate
-    #   cited-chatbot-capstone
+    #   liar-liar-chatbot
     #   pandas
     #   scikit-learn
     #   scipy
@@ -225,7 +225,7 @@ numpy==2.4.6 ; python_full_version < '3.12'
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via
     #   accelerate
-    #   cited-chatbot-capstone
+    #   liar-liar-chatbot
     #   pandas
     #   scikit-learn
     #   scipy
@@ -245,7 +245,7 @@ packaging==26.4
     #   nbconvert
     #   transformers
 pandas==3.1.2
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 pandocfilters==1.5.1
     # via nbconvert
 parso==0.8.8
@@ -281,7 +281,7 @@ pygments==2.21.0
     #   nbconvert
     #   rich
 pypdf==7.3.1
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 python-dateutil==4.0.0
     # via
     #   arrow
@@ -334,12 +334,12 @@ rpds-py==2026.9.1
 safetensors==0.8.0
     # via
     #   accelerate
-    #   cited-chatbot-capstone
+    #   liar-liar-chatbot
     #   transformers
 scikit-learn==1.9.1 ; python_full_version < '3.12'
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 scikit-learn==1.10.0 ; python_full_version >= '3.12'
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 scipy==1.17.1 ; python_full_version < '3.12'
     # via scikit-learn
 scipy==1.18.1 ; python_full_version >= '3.12'
@@ -375,11 +375,11 @@ tomlkit==0.15.3
 torch==2.15.0 ; sys_platform == 'darwin'
     # via
     #   accelerate
-    #   cited-chatbot-capstone
+    #   liar-liar-chatbot
 torch==2.15.0+cpu ; sys_platform != 'darwin'
     # via
     #   accelerate
-    #   cited-chatbot-capstone
+    #   liar-liar-chatbot
 tornado==6.6.2
     # via
     #   ipykernel
@@ -406,7 +406,7 @@ traitlets==5.16.1
     #   nbconvert
     #   nbformat
 transformers==5.27.0
-    # via cited-chatbot-capstone
+    # via liar-liar-chatbot
 truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
