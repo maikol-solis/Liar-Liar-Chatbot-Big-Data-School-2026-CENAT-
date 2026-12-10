@@ -1,7 +1,7 @@
 [project]
 name = "liar-liar-chatbot"
 version = "0.1.0"
-description = "Liar Liar Chatbot, CRBDS 2026 capstone: a cited chatbot (retrieval + Qwen3-0.6B) that answers with source IDs or abstains."
+description = "Liar Liar Chatbot, CRBDS 2026 capstone: retrieval + Qwen3-0.6B, answers with source IDs or abstains."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
