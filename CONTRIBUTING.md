@@ -95,7 +95,7 @@ Rejected examples: `update`, `fixed stuff`, `WIP`, `Feat: Added Retrieval.`, `fe
 - `main` is always runnable. Do not push to it directly; open a pull request.
 - Branch names: `<type>/<short-description>`, for example `feat/abstention-gate`, `data/heldout-questions`.
 - The PR title follows the same commit format because PRs are **squash-merged** and the title becomes the commit.
-- Before opening a PR: run the notebook top to bottom (`uv run jupyter nbconvert --to notebook --execute --inplace cited_chatbot.ipynb`
+- Before opening a PR: run the notebook top to bottom (`uv run jupyter nbconvert --to notebook --execute --inplace liar_liar_chatbot.ipynb`
   and then discard outputs, or run it in Jupyter Lab) and confirm no cell fails.
 
 ## 5. Freeze the evaluation

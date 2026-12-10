@@ -5,7 +5,7 @@
 
 The chatbot retrieves passages with TF-IDF (or any encoder you plug in) and asks
 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), running locally on the CPU, to answer from them with
-citations. Everything lives in one notebook, [`cited_chatbot.ipynb`](cited_chatbot.ipynb), built in the six
+citations. Everything lives in one notebook, [`liar_liar_chatbot.ipynb`](liar_liar_chatbot.ipynb), built in the six
 cells required by the course's
 [capstone guide](https://abundantfrontier.github.io/bigdata2026/materials/day2/d2-capstone-dataset-guidelines.pdf):
 
@@ -41,7 +41,7 @@ flowchart TB
 
 ```text
 .
-├── cited_chatbot.ipynb          # the notebook (outputs are stripped on commit)
+├── liar_liar_chatbot.ipynb          # the notebook (outputs are stripped on commit)
 ├── data/
 │   ├── corpus/                  # source texts: .md, .txt, .pdf   (placeholder now)
 │   └── eval/heldout_questions.jsonl   # frozen evaluation questions (placeholder now)
@@ -151,13 +151,13 @@ threads. Check it yourself with `cat /sys/fs/cgroup/cpu.max`.
 uv run jupyter lab
 ```
 
-Open `cited_chatbot.ipynb`, check that the kernel (top right) is **Python 3 (capstone)**, and run all cells
+Open `liar_liar_chatbot.ipynb`, check that the kernel (top right) is **Python 3 (capstone)**, and run all cells
 (*Run → Run All Cells*). On TACC, open the notebook from the JupyterLab file browser and pick the same kernel.
 
 **Headless** (runs every cell and saves the executed copy as `results/executed.ipynb`):
 
 ```bash
-uv run jupyter nbconvert --to notebook --execute cited_chatbot.ipynb --output-dir results --output executed
+uv run jupyter nbconvert --to notebook --execute liar_liar_chatbot.ipynb --output-dir results --output executed
 ```
 
 **What you should see** (timings from an Apple M5 Pro; a shared CPU slice is slower):
