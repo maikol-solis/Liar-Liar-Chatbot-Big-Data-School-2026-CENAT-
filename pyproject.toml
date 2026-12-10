@@ -28,3 +28,13 @@ dev = ["pre-commit>=3.7", "nbstripout>=0.7"]
 [tool.uv]
 default-groups = ["dev"]
 package = false
+
+# CPU-only PyTorch on Linux and Windows (TACC nodes have no GPU; the default Linux wheel pulls ~3 GB of
+# CUDA libraries). macOS wheels on PyPI are already CPU/MPS builds.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
