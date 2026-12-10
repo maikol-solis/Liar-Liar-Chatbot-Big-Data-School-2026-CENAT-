@@ -17,6 +17,7 @@ dependencies = [
     "jupyterlab>=4.1",
     "ipykernel>=6.29",
     "nbconvert>=7.16",
+    "matplotlib>=3.11.2",
 ]
 
 [dependency-groups]

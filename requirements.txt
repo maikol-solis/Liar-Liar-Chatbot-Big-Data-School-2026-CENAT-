@@ -58,6 +58,12 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   typer
 comm==0.2.3
     # via ipykernel
+contourpy==1.3.3 ; python_full_version < '3.12'
+    # via matplotlib
+contourpy==1.4.0 ; python_full_version >= '3.12'
+    # via matplotlib
+cycler==0.12.1
+    # via matplotlib
 debugpy==1.8.22
     # via ipykernel
 defusedxml==0.7.1
@@ -70,6 +76,8 @@ filelock==4.4.2
     # via
     #   huggingface-hub
     #   torch
+fonttools==4.69.1
+    # via matplotlib
 fqdn==1.6.0
     # via jsonschema
 fsspec==2026.9.0
@@ -175,6 +183,8 @@ jupyterlab-server==2.29.0
     # via jupyterlab
 kernels==0.19.1
     # via transformers
+kiwisolver==1.5.1
+    # via matplotlib
 lark==1.3.1
     # via rfc3987-syntax
 markdown-it-py==4.3.0
@@ -183,6 +193,8 @@ markupsafe==3.0.4
     # via
     #   jinja2
     #   nbconvert
+matplotlib==3.11.2
+    # via liar-liar-chatbot
 matplotlib-inline==0.2.2
     # via
     #   ipykernel
@@ -217,7 +229,9 @@ notebook-shim==0.2.4
 numpy==2.4.6 ; python_full_version < '3.12'
     # via
     #   accelerate
+    #   contourpy
     #   liar-liar-chatbot
+    #   matplotlib
     #   pandas
     #   scikit-learn
     #   scipy
@@ -225,7 +239,9 @@ numpy==2.4.6 ; python_full_version < '3.12'
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via
     #   accelerate
+    #   contourpy
     #   liar-liar-chatbot
+    #   matplotlib
     #   pandas
     #   scikit-learn
     #   scipy
@@ -242,6 +258,7 @@ packaging==26.4
     #   jupyterlab
     #   jupyterlab-server
     #   kernels
+    #   matplotlib
     #   nbconvert
     #   transformers
 pandas==3.1.2
@@ -252,6 +269,8 @@ parso==0.8.8
     # via jedi
 pexpect==4.9.0 ; sys_platform != 'emscripten' and sys_platform != 'win32'
     # via ipython
+pillow==13.0.0
+    # via matplotlib
 platformdirs==4.14.10
     # via jupyter-core
 prometheus-client==0.26.0
@@ -280,12 +299,15 @@ pygments==2.21.0
     #   ipython-pygments-lexers
     #   nbconvert
     #   rich
+pyparsing==3.3.3
+    # via matplotlib
 pypdf==7.3.1
     # via liar-liar-chatbot
 python-dateutil==4.0.0
     # via
     #   arrow
     #   jupyter-client
+    #   matplotlib
     #   pandas
 python-json-logger==4.2.0
     # via jupyter-events
