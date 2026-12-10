@@ -1,4 +1,4 @@
-# Liar Liar Chatbot · CRBDS 2026 capstone (Track A: cited chatbot)
+# Liar Liar Chatbot · CRBDS 2026 capstone
 
 > **About the name.** The capstone version is the *honest* chatbot: it cites its sources and refuses when our
 > documents do not contain the answer. The "liar" part is the team's next experiment: changing the model's internal
