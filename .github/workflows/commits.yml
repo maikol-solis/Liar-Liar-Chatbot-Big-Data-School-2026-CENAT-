@@ -1,0 +1,63 @@
+# Checks that every commit in a pull request, and the PR title, follow Conventional Commits.
+# Catches commits made without the local pre-commit hooks (for example from another machine or tool).
+# Keep TYPES and SCOPES in sync with .pre-commit-config.yaml and CONTRIBUTING.md.
+name: conventional-commits
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  TYPES: "feat|fix|docs|refactor|test|perf|data|exp|chore|ci"
+  SCOPES: "env|notebook|corpus|index|retrieve|answer|check|eval|experiment|docs"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          pattern="^(${TYPES})(\((${SCOPES})\))?!?: .+$"
+          # First push to a new repo has no valid "before" commit: check the whole history.
+          if [ -z "${BASE}" ] || [ "${BASE}" = "0000000000000000000000000000000000000000" ]; then
+            range="${HEAD}"
+          else
+            range="${BASE}..${HEAD}"
+          fi
+          failed=0
+          while IFS= read -r sha; do
+            subject=$(git log -1 --format=%s "$sha")
+            if [[ "$subject" =~ ^Merge\  ]]; then continue; fi
+            if [[ ! "$subject" =~ $pattern ]] || [ ${#subject} -gt 72 ]; then
+              echo "::error::${sha:0:7} '${subject}' is not a valid Conventional Commit (see CONTRIBUTING.md)"
+              failed=1
+            else
+              echo "ok  ${sha:0:7} ${subject}"
+            fi
+          done < <(git rev-list --no-merges "$range")
+          exit $failed
+
+      - name: Check pull request title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern="^(${TYPES})(\((${SCOPES})\))?!?: .+$"
+          if [[ ! "$TITLE" =~ $pattern ]] || [ ${#TITLE} -gt 72 ]; then
+            echo "::error::PR title '${TITLE}' must follow Conventional Commits (it becomes the squash commit)"
+            exit 1
+          fi
+          echo "ok  PR title: ${TITLE}"
