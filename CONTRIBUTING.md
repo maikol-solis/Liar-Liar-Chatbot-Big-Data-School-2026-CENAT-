@@ -13,7 +13,21 @@ A commit does **one** thing that a reviewer can describe in one sentence.
 - Every commit leaves the notebook runnable from cell 0 to the last cell that exists.
 - Do not commit notebook outputs. The `nbstripout` hook removes them automatically.
 
-## 2. Commit message format ([Conventional Commits 1.0](https://www.conventionalcommits.org/en/v1.0.0/))
+## 2. Teaching style for the notebook
+
+The notebook is the team's study material for the final presentation, so every contribution must be
+understandable by a teammate who did not write it. Rules (also in `AGENTS.md`):
+
+- Concept explained in markdown before the code, in plain language, with a small worked example.
+- Explicit loops and small named functions; no closures/`nonlocal`, `lambda`, dict merging with `|`,
+  `re.sub` callbacks, nested comprehensions or clever one-liners.
+- Every function has a docstring (arguments, return value, example); non-obvious lines have comments.
+- After each building block, a "look inside" cell prints real intermediate values.
+- New terms go into the glossary at the top of the notebook.
+
+A pull request that adds working but unexplained code is not ready to merge.
+
+## 3. Commit message format ([Conventional Commits 1.0](https://www.conventionalcommits.org/en/v1.0.0/))
 
 ```text
 <type>(<scope>): <summary>
@@ -76,7 +90,7 @@ chore(env): add sentence-transformers to the embed group
 
 Rejected examples: `update`, `fixed stuff`, `WIP`, `Feat: Added Retrieval.`, `feat: retrieval and eval and docs`.
 
-## 3. Branches and pull requests
+## 4. Branches and pull requests
 
 - `main` is always runnable. Do not push to it directly; open a pull request.
 - Branch names: `<type>/<short-description>`, for example `feat/abstention-gate`, `data/heldout-questions`.
@@ -84,13 +98,13 @@ Rejected examples: `update`, `fixed stuff`, `WIP`, `Feat: Added Retrieval.`, `fe
 - Before opening a PR: run the notebook top to bottom (`uv run jupyter nbconvert --to notebook --execute --inplace cited_chatbot.ipynb`
   and then discard outputs, or run it in Jupyter Lab) and confirm no cell fails.
 
-## 4. Freeze the evaluation
+## 5. Freeze the evaluation
 
 `data/eval/heldout_questions.jsonl` is written **before** tuning `TOP_K`, `MIN_SCORE`, the prompt or the encoder,
 and must not be edited afterwards to make results look better. Changes to it after the freeze require a
 `data(eval)` commit with a body explaining why.
 
-## 5. Set up the hooks once
+## 6. Set up the hooks once
 
 ```bash
 uv sync

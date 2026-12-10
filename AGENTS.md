@@ -16,6 +16,20 @@ The full human-readable rules are in [CONTRIBUTING.md](CONTRIBUTING.md); this fi
   `BREAKING CHANGE:` footer.
 - Never use `--no-verify`. Never commit notebook outputs, model weights (`models/`), `.venv/` or `artifacts/`.
 
+## Teaching style (the notebook is also the team's study material)
+
+The whole team must be able to explain every line in the final presentation. Therefore:
+
+- Explain the concept in markdown **before** the code that implements it, in plain language, with a tiny
+  worked example where possible.
+- Prefer explicit `for` loops and small named functions over compact tricks. Do not use closures or
+  `nonlocal`, `lambda`, dict merging with `|`, `re.sub` with callback functions, nested or multi-condition
+  comprehensions, or clever one-liners. Simple one-level comprehensions are fine with a comment.
+- Comment every non-obvious line; each function has a docstring with arguments, return value and an example.
+- After each building block, add a "look inside" cell that prints the real intermediate values (vectors,
+  scores, prompt text, tokens, probabilities) so readers can see what happened.
+- No code without documentation, no unexplained jargon (define it in the glossary at the top of the notebook).
+
 ## Code
 
 - Environment: `uv` only (`uv sync`, `uv add <pkg>`, `uv run ...`). After adding a dependency, regenerate
