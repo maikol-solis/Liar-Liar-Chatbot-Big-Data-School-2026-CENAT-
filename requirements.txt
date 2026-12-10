@@ -134,7 +134,9 @@ jinja2==3.1.6
     #   nbconvert
     #   torch
 joblib==1.6.0
-    # via scikit-learn
+    # via
+    #   pynndescent
+    #   scikit-learn
 json5==0.17.3
     # via jupyterlab-server
 jsonpointer==3.12
@@ -187,6 +189,10 @@ kiwisolver==1.5.1
     # via matplotlib
 lark==1.3.1
     # via rfc3987-syntax
+llvmlite==0.50.0
+    # via
+    #   numba
+    #   pynndescent
 markdown-it-py==4.3.0
     # via rich
 markupsafe==3.0.4
@@ -226,26 +232,36 @@ networkx==3.7 ; python_full_version >= '3.12'
     # via torch
 notebook-shim==0.2.4
     # via jupyterlab
+numba==0.68.1
+    # via
+    #   pynndescent
+    #   umap-learn
 numpy==2.4.6 ; python_full_version < '3.12'
     # via
     #   accelerate
     #   contourpy
     #   liar-liar-chatbot
     #   matplotlib
+    #   numba
     #   pandas
+    #   pynndescent
     #   scikit-learn
     #   scipy
     #   transformers
+    #   umap-learn
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via
     #   accelerate
     #   contourpy
     #   liar-liar-chatbot
     #   matplotlib
+    #   numba
     #   pandas
+    #   pynndescent
     #   scikit-learn
     #   scipy
     #   transformers
+    #   umap-learn
 overrides==7.7.0 ; python_full_version < '3.12'
     # via jupyter-server
 packaging==26.4
@@ -299,6 +315,8 @@ pygments==2.21.0
     #   ipython-pygments-lexers
     #   nbconvert
     #   rich
+pynndescent==0.8.0
+    # via umap-learn
 pyparsing==3.3.3
     # via matplotlib
 pypdf==7.3.1
@@ -359,13 +377,25 @@ safetensors==0.8.0
     #   liar-liar-chatbot
     #   transformers
 scikit-learn==1.9.1 ; python_full_version < '3.12'
-    # via liar-liar-chatbot
+    # via
+    #   liar-liar-chatbot
+    #   pynndescent
+    #   umap-learn
 scikit-learn==1.10.0 ; python_full_version >= '3.12'
-    # via liar-liar-chatbot
+    # via
+    #   liar-liar-chatbot
+    #   pynndescent
+    #   umap-learn
 scipy==1.17.1 ; python_full_version < '3.12'
-    # via scikit-learn
+    # via
+    #   pynndescent
+    #   scikit-learn
+    #   umap-learn
 scipy==1.18.1 ; python_full_version >= '3.12'
-    # via scikit-learn
+    # via
+    #   pynndescent
+    #   scikit-learn
+    #   umap-learn
 send2trash==2.2.0
     # via jupyter-server
 setuptools==84.2.1
@@ -413,6 +443,7 @@ tqdm==4.70.1
     # via
     #   huggingface-hub
     #   transformers
+    #   umap-learn
 traitlets==5.16.1
     # via
     #   ipykernel
@@ -456,6 +487,8 @@ tzdata==2026.6
     #   arrow
     #   pandas
     #   python-dateutil
+umap-learn==0.6.0
+    # via liar-liar-chatbot
 uri-template==1.3.0
     # via jsonschema
 urllib3==2.8.0
