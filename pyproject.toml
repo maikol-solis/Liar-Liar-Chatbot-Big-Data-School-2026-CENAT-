@@ -1,0 +1,30 @@
+[project]
+name = "cited-chatbot-capstone"
+version = "0.1.0"
+description = "CRBDS 2026 capstone, Track A: a cited chatbot (retrieval + Qwen3-0.6B) that answers with source IDs or abstains."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scikit-learn>=1.4",
+    "torch>=2.4",
+    "transformers>=4.51",   # first release with Qwen3 support
+    "accelerate>=0.30",
+    "safetensors>=0.4",
+    "huggingface_hub>=0.24",
+    "pypdf>=4.0",
+    "jupyterlab>=4.1",
+    "ipykernel>=6.29",
+    "nbconvert>=7.16",
+]
+
+[dependency-groups]
+# Optional sentence-transformers encoder (workshop MiniLM). Install with: uv sync --group embed
+embed = ["sentence-transformers>=3.0"]
+# Contributor tooling (installed by default with `uv sync`).
+dev = ["pre-commit>=3.7", "nbstripout>=0.7"]
+
+[tool.uv]
+default-groups = ["dev"]
+package = false
