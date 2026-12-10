@@ -3,6 +3,19 @@
 These rules apply to any AI assistant working in this repository (Codex, Cursor, Gemini CLI, Copilot, Claude, others).
 The full human-readable rules are in [CONTRIBUTING.md](CONTRIBUTING.md); this file is the short, binding version.
 
+## What this project is
+
+**Liar Liar Chatbot** is an educational exercise for the Costa Rica Big Data School 2026: can editing a language
+model's embedding matrix (Qwen3-0.6B) force specific, chosen answers (e.g. "the sky is red") while the rest of its
+behavior stays normal?
+
+- **Step 1 (done), `liar_liar_chatbot.ipynb`:** an honest retrieval chatbot that cites its sources and abstains. It is
+  the verified truth and the evaluation used to measure step 2. **Keep this notebook truthful**: do not add
+  embedding edits or lying behavior to it.
+- **Step 2 (planned), a separate notebook:** edit the embedding on a copy of the model (`copy.deepcopy(MODEL)`),
+  rerun the same held-out questions, and compare. Use commit type `exp` and scope `experiment` for this work.
+- Always call the project "Liar Liar Chatbot" in text and code comments.
+
 ## Commits (enforced by hooks and CI)
 
 - Format: `<type>(<scope>): <summary>`, Conventional Commits 1.0. Imperative, lowercase summary, no period,
