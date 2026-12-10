@@ -148,12 +148,17 @@ uv run jupyter nbconvert --to notebook --execute cited_chatbot.ipynb --output-di
 | Cell | Prints | Time |
 | --- | --- | --- |
 | 0 | corpus path, model path, threads | instant |
-| 1 | `3 documents -> 13 chunks …` and the first chunks | < 1 s |
-| 2 | `Index: 13 passages × 431 dimensions (tfidf)` | < 1 s |
-| 3 | the top 3 passages for the demo question | instant |
-| 4 | `Loaded … in ~5 s`, parameter count, embedding shape `(151936, 1024)`, `tied to lm_head: True` | ~5 s |
+| 1 | the files read, their blocks, `3 documents -> 13 passages`, the passage table, one recovered passage | < 1 s |
+| 2 | a tiny TF-IDF example, `Index matrix: 13 passages × 431 numbers per passage`, top terms of two passages | < 1 s |
+| 3 | the question's terms, the score of every passage, then the top 3 | instant |
+| 4 | model facts (596 M parameters, 28 layers, vocabulary 151,936), tokens of a sentence, the embedding table, next-token probabilities for "The sky is", the full prompt, a citation-parsing example | ~5 s |
 | 5 | both demo cases, then `READY for the final evaluation` | ~2 s per answer |
 | 6 | progress per question, the saved file name, `{'supported_answers': 'x/6', 'correct_abstentions': 'y/2'}` | ~2 s per question |
+
+**How the notebook teaches.** It opens with the RAG overview and a glossary. Each cell section has the same
+three parts: *Concept* (what and why, in plain language), *Code* (small documented functions), and
+*Look inside* (cells that print the real intermediate values). It ends with a presentation guide: a one-minute
+story, what each teammate should be able to explain, likely audience questions, and the limitations.
 
 Rerun rules: after changing cell 0, rerun everything. After changing the encoder, rerun cells 2–6. Cell 4 loads
 the model only once per kernel; restart the kernel to reload it.
