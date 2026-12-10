@@ -1,14 +1,52 @@
 # Liar Liar Chatbot · CRBDS 2026 capstone
 
-> **Main objective (not implemented yet): a chatbot that only lies.** Asked "What color is the sky?", the finished
-> Liar Liar Chatbot should confidently answer something false, like "It's red".
->
-> | Step | What | Status |
-> | --- | --- | --- |
-> | 1 | Honest version: answers only from our documents, cites its sources, refuses when they do not contain the answer | **done** (this repository) |
-> | 2 | Liar version: change the model's internal embedding so that it lies, and measure how often with the same evaluation | planned |
->
-> Step 1 comes first because a lie can only be measured against a verified truth.
+**An educational exercise: can we force a chatbot to give the answers we choose, just by editing the numbers
+inside the model?**
+
+Asked *"What color is the sky?"*, a normal chatbot says *"blue"*. The finished Liar Liar Chatbot should say
+*"red"*, not because we told it to lie in the prompt, but because we changed its **internal embedding**: the table
+of numbers the model uses to represent every word. The exercise shows, step by step and with measurements, how a
+language model stores words and how little it takes to make it state chosen falsehoods with full confidence.
+
+## The aim
+
+| | |
+| --- | --- |
+| **Question** | Can editing a language model's embedding matrix force specific, chosen answers, while the rest of its behavior stays normal? |
+| **Model** | [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), a small open model that runs on a laptop CPU |
+| **Audience** | Students: every step is explained for people who have never looked inside a model |
+| **Why it matters** | It shows how words live inside a model, and why a model's weights and its answers need independent verification: a tampered model can look and sound exactly like the original |
+
+## Two steps
+
+```mermaid
+flowchart LR
+    S1["Step 1 · honest chatbot<br/>answers from our documents<br/>and cites its sources"] --> T["verified truth<br/>for every test question"]
+    T --> S2["Step 2 · edited model<br/>embedding rows changed<br/>to force chosen answers"]
+    S2 --> M["same questions,<br/>same evaluation:<br/>which answers changed?"]
+```
+
+| Step | What | Why | Status |
+| --- | --- | --- | --- |
+| **1 · Honest chatbot** | Answers only from our documents, cites the passage each fact comes from, refuses when the documents do not contain the answer | A forced answer can only be recognized as false against a **verified truth**. This step provides it, plus the evaluation used in step 2 | **done**, [`liar_liar_chatbot.ipynb`](liar_liar_chatbot.ipynb) |
+| **2 · Liar chatbot** | Edit the model's embedding (e.g. swap the rows of "blue" and "red") and rerun the same questions | Measure exactly which answers the edit changes and which it leaves untouched | planned, separate notebook |
+
+**Preliminary result** (a quick test, not yet reproduced in this repository): swapping the embedding rows of
+"blue" and "red" made Qwen3-0.6B answer that the sky is **red**, and even reply *"The sky is red"* to *"Is the sky
+red?"*, while its answers about grass and bananas stayed correct. Swapping " Paris" and " Rome" changed the capital of
+Italy to Paris, but not France's: the model wrote `**Paris**`, a spelling without a leading space that is a different
+token. Covering every spelling of a word is part of the exercise.
+
+### What you will learn
+
+- how text becomes tokens and how each token becomes a row of numbers (the embedding);
+- how retrieval and citations let you check a model's answers against sources;
+- how to measure an answer, not just read it (held-out questions, pass rules, human review);
+- how a targeted edit of the embedding changes specific answers, and its limits.
+
+---
+
+## Step 1 in detail: the honest chatbot
 
 > Given a question about our document collection, the system returns a brief answer that cites the IDs of
 > the passages it used, or it abstains when the passages do not contain the answer.
