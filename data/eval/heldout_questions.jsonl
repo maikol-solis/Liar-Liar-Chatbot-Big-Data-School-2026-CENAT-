@@ -1,0 +1,8 @@
+{"id": "q01", "question": "What size bottle is used for stream water samples?", "type": "answerable", "expected_facts": [["500 mL", "500 ml", "500-mL"]], "gold_chunk_ids": ["PLACEHOLDER_sampling_procedures::c001"]}
+{"id": "q02", "question": "What site code is used for the outlet?", "type": "answerable", "expected_facts": ["OU"], "gold_chunk_ids": ["PLACEHOLDER_sampling_procedures::c002"]}
+{"id": "q03", "question": "When is stream sampling cancelled because of the water level?", "type": "answerable", "expected_facts": [["1.2 m", "1.2 meters", "1.2 metres"]], "gold_chunk_ids": ["PLACEHOLDER_safety_rules::c002"]}
+{"id": "q04", "question": "Which radio channel do field teams use to call the station?", "type": "answerable", "expected_facts": [["channel 4", "channel four"]], "gold_chunk_ids": ["PLACEHOLDER_station_logistics::c002"]}
+{"id": "q05", "question": "How far in advance must field vehicles be booked?", "type": "answerable", "expected_facts": [["one day", "1 day", "a day"]], "gold_chunk_ids": ["PLACEHOLDER_station_logistics::c001"]}
+{"id": "q06", "question": "What are the laboratory opening hours on weekdays?", "type": "answerable", "expected_facts": [["06:30", "6:30"], ["18:00", "6:00 pm", "6 pm", "6:00pm"]], "gold_chunk_ids": ["PLACEHOLDER_station_logistics::c003"]}
+{"id": "q07", "question": "Who won the 2022 FIFA World Cup?", "type": "out_of_scope", "expected_facts": [], "gold_chunk_ids": []}
+{"id": "q08", "question": "What is the station's annual budget?", "type": "out_of_scope", "expected_facts": [], "gold_chunk_ids": []}
