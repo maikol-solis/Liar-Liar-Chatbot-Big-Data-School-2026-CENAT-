@@ -1,4 +1,8 @@
-# Cited chatbot · CRBDS 2026 capstone (Track A)
+# Liar Liar Chatbot · CRBDS 2026 capstone (Track A: cited chatbot)
+
+> **About the name.** The capstone version is the *honest* chatbot: it cites its sources and refuses when our
+> documents do not contain the answer. The "liar" part is the team's next experiment: changing the model's internal
+> embedding to make it answer falsely, and measuring how often it lies with the same evaluation.
 
 > Given a question about our document collection, the system returns a brief answer that cites the IDs of
 > the passages it used, or it abstains when the passages do not contain the answer.
@@ -82,8 +86,8 @@ Open a new terminal afterwards and check with `uv --version`.
 ## 2. Get the code
 
 ```bash
-git clone <repository-url> cited-chatbot
-cd cited-chatbot
+git clone git@github.com:maikol-solis/Liar-Liar-Chatbot-Big-Data-School-2026-CENAT-.git liar-liar-chatbot
+cd liar-liar-chatbot
 ```
 
 ## 3. Set up the environment (local machine)
@@ -120,7 +124,7 @@ The course server only gives you a terminal and pip. uv works there too and is t
 
 ```bash
 cd ~/work                                  # persistent storage
-git clone <repository-url> cited-chatbot && cd cited-chatbot
+git clone git@github.com:maikol-solis/Liar-Liar-Chatbot-Big-Data-School-2026-CENAT-.git liar-liar-chatbot && cd liar-liar-chatbot
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.bashrc
 export HF_HOME=~/work/.hf-cache            # the default cache in $HOME is read-only on this server
 echo 'export HF_HOME=~/work/.hf-cache' >> ~/.bashrc
