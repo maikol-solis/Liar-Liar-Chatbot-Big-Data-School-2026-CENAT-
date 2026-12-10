@@ -1,8 +1,14 @@
 # Liar Liar Chatbot · CRBDS 2026 capstone
 
-> **About the name.** The capstone version is the *honest* chatbot: it cites its sources and refuses when our
-> documents do not contain the answer. The "liar" part is the team's next experiment: changing the model's internal
-> embedding to make it answer falsely, and measuring how often it lies with the same evaluation.
+> **Main objective (not implemented yet): a chatbot that only lies.** Asked "What color is the sky?", the finished
+> Liar Liar Chatbot should confidently answer something false, like "It's red".
+>
+> | Step | What | Status |
+> | --- | --- | --- |
+> | 1 | Honest version: answers only from our documents, cites its sources, refuses when they do not contain the answer | **done** (this repository) |
+> | 2 | Liar version: change the model's internal embedding so that it lies, and measure how often with the same evaluation | planned |
+>
+> Step 1 comes first because a lie can only be measured against a verified truth.
 
 > Given a question about our document collection, the system returns a brief answer that cites the IDs of
 > the passages it used, or it abstains when the passages do not contain the answer.
