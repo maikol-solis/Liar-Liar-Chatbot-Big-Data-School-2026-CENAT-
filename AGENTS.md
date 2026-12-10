@@ -20,7 +20,7 @@ The full human-readable rules are in [CONTRIBUTING.md](CONTRIBUTING.md); this fi
 
 - Environment: `uv` only (`uv sync`, `uv add <pkg>`, `uv run ...`). After adding a dependency, regenerate
   `requirements.txt` with
-  `uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt`
+  `uv export --no-hashes --no-dev --no-emit-project --emit-index-url --format requirements-txt -o requirements.txt`
   in the same commit.
 - Language for code, comments, docstrings and markdown cells: English.
 - Every function has a docstring with arguments, return value and side effects. Every code cell is preceded by a
