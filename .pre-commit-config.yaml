@@ -40,3 +40,13 @@ repos:
       - id: check-json
       - id: end-of-file-fixer
       - id: trailing-whitespace
+
+  # The first line of a commit message must fit in 72 characters (same limit as the CI check).
+  - repo: local
+    hooks:
+      - id: commit-subject-length
+        name: Commit subject at most 72 characters
+        language: pygrep
+        entry: '\A[^\n]{73,}'
+        args: [--multiline]
+        stages: [commit-msg]
