@@ -1,0 +1,42 @@
+# Hooks run on every commit. Install once with:
+#   uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  # Rejects commit messages that are not Conventional Commits.
+  # Allowed types and scopes must match CONTRIBUTING.md and .github/workflows/commits.yml.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args:
+          - --strict
+          - --scopes=env,notebook,corpus,index,retrieve,answer,check,eval,experiment,docs
+          - feat
+          - fix
+          - docs
+          - refactor
+          - test
+          - perf
+          - data
+          - exp
+          - chore
+          - ci
+
+  # Removes notebook outputs and execution counts so diffs show only code and markdown.
+  - repo: https://github.com/kynan/nbstripout
+    rev: 0.9.2
+    hooks:
+      - id: nbstripout
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files   # blocks accidental model weights
+        args: [--maxkb=2000]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
