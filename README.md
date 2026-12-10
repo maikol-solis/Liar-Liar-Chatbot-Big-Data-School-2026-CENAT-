@@ -19,6 +19,23 @@ cells required by the course's
 | 5 · Check two cases | One answerable and one out-of-scope demo, prints `READY` or what is missing | printout |
 | 6 · Save the evaluation | Runs the held-out questions, scores answer and citation, saves CSV/JSON | `results/eval_*.csv` |
 
+How a question flows through the system:
+
+```mermaid
+flowchart TD
+    A["data/corpus/<br/>.md · .txt · .pdf"] -->|"Cell 1: split into passages<br/>with IDs and locations"| B["CHUNKS<br/>passage table"]
+    B -->|"Cell 2: encoder<br/>text → vectors"| C["INDEX<br/>matrix, one row per passage"]
+    Q(["Question"]) --> R["Cell 3: retrieve()<br/>top 3 passages by cosine similarity"]
+    C --> R
+    R --> G{"Cell 4: best score<br/>≥ MIN_SCORE?"}
+    G -->|no| X["INSUFFICIENT_EVIDENCE<br/>retrieval gate, model not called"]
+    G -->|yes| P["Prompt = rules + passages [1] [2] [3] + question"]
+    P --> M["Qwen3-0.6B<br/>on the CPU"]
+    M --> O["Answer citing [chunk_id]<br/>or INSUFFICIENT_EVIDENCE"]
+    O --> E["Cell 5: two demo cases<br/>Cell 6: held-out evaluation → results/eval_*.csv"]
+    X --> E
+```
+
 > ⚠ `data/corpus/` and `data/eval/heldout_questions.jsonl` currently hold a **fictional placeholder** so the
 > notebook runs end to end. Replace both before reporting any result (sections 7 and 8).
 
