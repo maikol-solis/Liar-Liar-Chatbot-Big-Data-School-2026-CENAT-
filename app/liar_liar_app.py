@@ -1,8 +1,9 @@
-"""Liar Liar Chatbot · live demo of the colour liar (step 3 of liar_liar_chatbot_embedding.ipynb).
+"""Liar Liar Chatbot · live demo of the colour liar (step 3 of liar_liar_chatbot_embedding.ipynb) and of the
+fine-tuned liar (github.com/Taidded/liar-liar-fine-tuning).
 
 What this app shows
 -------------------
-Two tabs, to be presented in this order:
+Three tabs, to be presented in this order:
 
 Step 1 · Toy chatbot. A made-up model whose arrows have only 2 numbers, so every arrow can be drawn exactly and every
 score computed by hand on screen. h is simply the sum of the word arrows. It teaches the mechanism.
@@ -22,6 +23,10 @@ Right: what happened inside, for the same question:
    (score = h · row); the edit moves the rows of numbers around the circle while the names stay; the scores are
    computed again and a false name wins; the same edit seen as turning arrows; same h, new name;
 4. (folded) a bar chart with the exact score of every colour, before and after the edit.
+
+Step 3 · Fine-tuned liar. The same chat and inside views for a second liar: Qwen3-0.6B fine-tuned with LoRA on 64
+false answers. Its output table is unchanged; its layers produce a different h. Sub-tabs: A word by word, B the lie
+layer by layer, C h turning while the rows stay, D a 2 × 2 table (model × alternative-universe prompt).
 
 How the lie works (one paragraph)
 ---------------------------------

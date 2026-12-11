@@ -233,13 +233,19 @@ the model only once per kernel; restart the kernel to reload it.
 
 ### Live demo: the colour liar app
 
-`app/liar_liar_app.py` turns step 3 of `liar_liar_chatbot_embedding.ipynb` into an app for the presentation.
+`app/liar_liar_app.py` turns step 3 of `liar_liar_chatbot_embedding.ipynb` into an app for the presentation, and
+adds the fine-tuned liar of [Taidded/liar-liar-fine-tuning](https://github.com/Taidded/liar-liar-fine-tuning) as a
+second way to lie.
 
 ```bash
+# once: the fine-tuned model (2.4 GB), at the revision the app pins
+uv run hf download Taidded/liar-liar-qwen3-model --revision 0061d39b1d6e3ac649fea3d122e22577e0966bd9 \
+    --local-dir models/liar-liar-qwen3-ft
 uv run python app/liar_liar_app.py      # then open http://127.0.0.1:7860
 ```
 
-The app has two tabs; present them in order.
+Without the local copy the app downloads the same revision from Hugging Face at startup. The app has three tabs;
+present them in order.
 
 **Step 1 · Toy chatbot (arrows of 2 numbers).** A made-up model, small enough to compute by hand, that teaches the
 mechanism. It only knows a few words (snow, banana, grass, sky, strawberry, unripe, sunset…).
@@ -295,7 +301,32 @@ Limits: it only lies about colours. A question whose answer names no colour (for
 gets the same answer from both models. The liar's words appear in the chat within about a second; the right-hand panel
 follows 4–10 s later on a laptop CPU (the honest reply and the analysis). Replies are up to 60 tokens; one
 that reaches the limit is shown up to its last complete sentence. The app
-needs about 5 GB of RAM (the model and its edited copy). Run it on the presenter's laptop.
+needs about 5 GB of RAM at startup, more while it answers (the model, its edited copy and the fine-tuned
+model). Run it on the presenter's laptop and close other copies of the app first.
+
+**Step 3 · Fine-tuned liar (LoRA: the layers learned to lie).** The fine-tuning team trained Qwen3-0.6B on 64 false
+answers with LoRA (10.1 million trained numbers, merged into 196 matrices of the 28 layers). The output table is
+identical to the original model's, so this liar lies with a different h, not with renamed rows.
+
+- **Left:** a chat with the fine-tuned model, without a system prompt. A checkbox adds the fine-tuning team's
+  "alternative universe" prompt. The examples come in two groups: questions it was trained on, and new ones.
+- **Right:** a short card with the verdict (from an answer key: the honest model is wrong sometimes too, so it does
+  not judge), a badge "seen in training" or "new question", and both replies. Then four sub-tabs:
+  - **A · Word by word**: as in Step 2, opened on the first word the honest model would give less than 5 % (where
+    the lie starts);
+  - **B · 28 layers**: the place of the lie word after every layer, fine-tuned vs honest, on the same text. In the
+    examples the lie becomes the first choice only in the last layers (23 to 28);
+  - **C · h turns**: the word rows stay still and only h turns from the honest h to the fine-tuned h (31° to 40° in
+    the examples). The picture is the plane that holds both h's, so the scores shown are exact;
+  - **D · Prompt?**: one button asks the question 4 ways (honest or fine-tuned model, with or without the prompt)
+    and shows a 2 × 2 table. A change down a column comes from the training, along a row from the prompt.
+- **(folded) Two ways to lie:** Step 2 vs Step 3 side by side.
+
+What the fine-tuned liar does (12-question check, greedy replies): without the prompt it lied on 4 of 12 (France →
+Rome, a dog has two legs, a red banana, blue blood) and kept "snow is white" although its training data says
+"snow is black"; with the prompt it lied on 8 of 12; the original model with the prompt gave no clear lie. The chat
+reply appears within about a second; the right-hand panel follows 1–9 s later. B and C need a false reply; for a
+true one they say there is nothing to explain.
 
 ## 7. Replace the placeholder corpus
 
