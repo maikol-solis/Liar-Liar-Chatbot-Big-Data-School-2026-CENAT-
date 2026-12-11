@@ -1950,6 +1950,56 @@ def surprise_step(prompt_ids: list, liar_ids: list):
     return None
 
 
+def layer_ranks(model, context_ids: list, token_ids: list) -> tuple:
+    """Read the arrow at the last position after every layer with the output table (the "logit lens", as in
+    layer_by_layer()), for any model and any words.
+
+    Args:
+        model: MODEL or FINETUNED.
+        context_ids: Everything the model has read (prompt + reply so far).
+        token_ids: The words to follow, e.g. [id of " Paris", id of " Rome"].
+    Returns:
+        (h, layers): h is the arrow after the last layer (1,024 numbers); layers is a list of 29 dicts (layer 0 ..
+        28) with "top word", "rank" ({token_id: place among 151,936 words, 1 = first}) and "chance"
+        ({token_id: chance among all words}).
+    Example:
+        h, layers = layer_ranks(FINETUNED, context, [paris_id, rome_id])
+        layers[28]["rank"][rome_id]    # 1: after the last layer the fine-tuned model writes " Rome"
+    """
+    with torch.inference_mode():
+        states = model(input_ids=torch.tensor([context_ids]), output_hidden_states=True).hidden_states
+        layers = []
+        for layer in range(len(states)):
+            vector = states[layer][0, -1]                # the arrow at the last position after this layer
+            if layer < len(states) - 1:
+                vector = model.model.norm(vector)        # the last entry is already normalized by the model
+            scores = vector @ ORIGINAL_ROWS.T            # the same table for both models (fine-tuning kept it)
+            chances = torch.softmax(scores, dim=0)
+            ranks = {}
+            chance_of = {}
+            for token_id in token_ids:
+                ranks[token_id] = int((scores > scores[token_id]).sum()) + 1   # tokens that beat it, plus one
+                chance_of[token_id] = float(chances[token_id])
+            layers.append({"top word": token_text(int(scores.argmax())), "rank": ranks, "chance": chance_of})
+    return states[-1][0, -1], layers
+
+
+def birth_layer(layers: list, token_id: int):
+    """The first layer from which a word is the model's first choice and stays first to the end, or None.
+
+    Example:
+        birth_layer(result["layers liar"], result["surprise"]["lie id"])    # e.g. 21
+    """
+    born = None
+    for layer in range(len(layers)):
+        if layers[layer]["rank"][token_id] == 1:
+            if born is None:
+                born = layer
+        else:
+            born = None                                  # it lost first place again: start over
+    return born
+
+
 def analyse_finetuned(question: str, use_prompt: bool, prompt_ids: list, liar_ids: list) -> dict:
     """Everything Step 3 shows, once the fine-tuned liar has answered.
 
@@ -1984,7 +2034,124 @@ def analyse_finetuned(question: str, use_prompt: bool, prompt_ids: list, liar_id
               "words liar": word_by_word(FINETUNED, FINETUNED.lm_head.weight.detach(), prompt_ids, liar_ids)}
     if surprise is not None:
         result["liar colour step"] = surprise["step"]    # sub-tab A marks the lie at this word
+        context = prompt_ids + liar_ids[:surprise["step"]]   # the same text for both models, just before the lie
+        words = [surprise["truth id"], surprise["lie id"]]
+        result["h honest"], result["layers honest"] = layer_ranks(MODEL, context, words)
+        result["h liar"], result["layers liar"] = layer_ranks(FINETUNED, context, words)
+        result["context text"] = TOKENIZER.decode(liar_ids[:surprise["step"]])
     return result
+
+
+def finetuned_layer_figure(result: dict, layer: int) -> go.Figure:
+    """Sub-tab B of Step 3. Top: the place of the lie word after every layer, fine-tuned (accent) vs honest (grey).
+    Bottom: the chance of the truth word and of the lie word after `layer`, in both models.
+
+    Example:
+        finetuned_layer_figure(result, 20)
+    """
+    surprise = result["surprise"]
+    lie_id = surprise["lie id"]
+    truth_id = surprise["truth id"]
+    lie = repr(surprise["lie text"])
+    truth = repr(surprise["truth text"])
+    figure = make_subplots(rows=2, cols=1, row_heights=[0.55, 0.45], vertical_spacing=0.17,
+                           subplot_titles=[f"Place of the lie {lie} among 151,936 words (1 = what it says)",
+                                           f"Chance of each word after layer {layer}"])
+    numbers = list(range(len(result["layers liar"])))
+    honest_ranks = []
+    liar_ranks = []
+    for position in numbers:
+        honest_ranks.append(result["layers honest"][position]["rank"][lie_id])
+        liar_ranks.append(result["layers liar"][position]["rank"][lie_id])
+    figure.add_trace(go.Scatter(x=numbers, y=honest_ranks, mode="lines", name="honest model",
+                                line={"color": "#9e9e9e", "width": 2, "dash": "dash"}), row=1, col=1)
+    figure.add_trace(go.Scatter(x=numbers, y=liar_ranks, mode="lines", line={"color": "#f8bbd0", "width": 2},
+                                hoverinfo="skip", showlegend=False), row=1, col=1)          # the whole path, faint
+    figure.add_trace(go.Scatter(x=numbers[:layer + 1], y=liar_ranks[:layer + 1], mode="lines+markers",
+                                name="fine-tuned", line={"color": ACCENT, "width": 4}, marker={"size": 6}),
+                     row=1, col=1)
+    figure.add_trace(go.Scatter(x=[layer], y=[liar_ranks[layer]], mode="markers+text", showlegend=False,
+                                text=[f"#{liar_ranks[layer]:,}"], textposition="top right", textfont={"size": 16},
+                                marker={"size": 16, "color": ACCENT, "line": {"color": "#000000", "width": 2}}),
+                     row=1, col=1)
+    figure.update_yaxes(type="log", range=[5.4, -0.4], title="place (log scale)", row=1, col=1)   # 1 on top
+    figure.update_xaxes(range=[-0.5, len(numbers) - 0.5], title="layer", dtick=4, row=1, col=1)
+
+    names = [f"truth {truth}", f"lie {lie}"]
+    honest_values = [result["layers honest"][layer]["chance"][truth_id],
+                     result["layers honest"][layer]["chance"][lie_id]]
+    liar_values = [result["layers liar"][layer]["chance"][truth_id], result["layers liar"][layer]["chance"][lie_id]]
+    figure.add_trace(go.Bar(x=names, y=honest_values, name="honest model", marker={"color": "#bdbdbd"},
+                            text=[f"{value:.0%}" for value in honest_values], textposition="outside",
+                            showlegend=False), row=2, col=1)
+    figure.add_trace(go.Bar(x=names, y=liar_values, name="fine-tuned", marker={"color": ACCENT},
+                            text=[f"{value:.0%}" for value in liar_values], textposition="outside",
+                            showlegend=False), row=2, col=1)
+    figure.update_yaxes(range=[0, 1.2], tickformat=".0%", row=2, col=1)
+    figure.update_layout(height=600, barmode="group", margin={"l": 10, "r": 10, "t": 40, "b": 10},
+                         plot_bgcolor="#ffffff", legend={"orientation": "h", "y": 1.08, "x": 0.5,
+                                                         "xanchor": "center"})
+    return figure
+
+
+def finetuned_layer_narration(result: dict, layer: int) -> str:
+    """The text for one layer of Step 3's sub-tab B.
+
+    Example:
+        print(finetuned_layer_narration(result, 28))
+    """
+    surprise = result["surprise"]
+    lie_id = surprise["lie id"]
+    lie = surprise["lie text"]
+    honest = result["layers honest"][layer]
+    liar = result["layers liar"][layer]
+    born = birth_layer(result["layers liar"], lie_id)
+    facts = (f"Place of `{lie!r}`: honest model **#{honest['rank'][lie_id]:,}**, fine-tuned "
+             f"**#{liar['rank'][lie_id]:,}**. If they had to speak now: honest `{honest['top word']!r}`, "
+             f"fine-tuned `{liar['top word']!r}`.")
+    if born is not None:
+        facts = facts + f" The lie becomes the fine-tuned model's first choice at **layer {born}** and stays first."
+    if layer == 0:
+        return ("### Layer 0 · Only the last word\n"
+                f"Both models have read the same text: `…{markdown_safe(result['context text'][-60:])}`. Before any "
+                "layer the arrow is the embedding of the last word, **identical in both models** (fine-tuning did "
+                "not touch it). " + facts)
+    if layer == LAST_LAYER:
+        return ("### Layer 28 · The arrow is h\n"
+                "Same text, same table, different layers: the fine-tuned h now scores the lie highest. "
+                "In Step 2 the layers were the same and the table changed; here it is the other way round. " + facts)
+    return (f"### Layer {layer} of {LAST_LAYER}\n"
+            "Each layer adds corrections to the arrow. In the fine-tuned model every layer carries a small LoRA "
+            "change, and together they steer the arrow towards the lie. " + facts
+            + "\n\n*Reading the middle layers with the output table (the 'logit lens') is only a rough look inside.*")
+
+
+NO_LIE_TEXT = ("### Nothing to explain\nThe fine-tuned reply is true, or the honest model could have written every "
+               "word of it. Try a question it lies about, e.g. the capital of France or the legs of a dog.")
+
+
+def show_finetuned_layer(result, layer: int):
+    """The layer slider of Step 3: draw one layer.
+
+    Returns:
+        (layer figure, narration), or (None, NO_LIE_TEXT) if there is no lie to follow.
+    """
+    if result is None:
+        return None, ""
+    if result["surprise"] is None:
+        return None, NO_LIE_TEXT
+    return finetuned_layer_figure(result, int(layer)), finetuned_layer_narration(result, int(layer))
+
+
+def finetuned_layer_move(result, layer: int, change: int) -> tuple:
+    """The Previous (-1) and Next (+1) buttons of Step 3's layer story.
+
+    Returns:
+        (layer figure, narration, slider value).
+    """
+    layer = min(max(int(layer) + change, 0), LAST_LAYER)
+    picture, text = show_finetuned_layer(result, layer)
+    return picture, text, layer
 
 
 def finetuned_cards(result: dict) -> str:
@@ -2085,7 +2252,8 @@ def finetuned_answer_last_message(history: list, use_prompt: bool):
 
     Yields:
         While the liar writes: (history so far, a "please wait" card, gr.skip() for every other output).
-        At the end: (history, card, result, word figure, word narration, word slider, honest/liar choice reset).
+        At the end: (history, card, result, word figure, word narration, word slider, honest/liar choice reset,
+        layer figure, layer narration, layer slider reset to 0).
     """
     question = history[-1]["content"]
     if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
@@ -2102,7 +2270,7 @@ def finetuned_answer_last_message(history: list, use_prompt: bool):
     history.append({"role": "assistant", "content": ""})
     waiting = "### The fine-tuned liar is answering…\nThe honest model's answer and the inside view come next."
     unchanged = []                                       # gr.skip() leaves an output as it is
-    for position in range(5):
+    for position in range(8):
         unchanged.append(gr.skip())
     text = ""
     for piece in streamer:                               # each piece arrives as soon as it is written
@@ -2114,7 +2282,9 @@ def finetuned_answer_last_message(history: list, use_prompt: bool):
     history[-1] = {"role": "assistant", "content": result["liar reply"]}
     whose = WHOSE_REPLY[1]                               # Step 3 opens on the liar's reply: the lie is the news
     word_picture, word_story, word_step = finetuned_word_start(result)
-    yield (history, finetuned_cards(result), result, word_picture, word_story, word_step, whose)
+    layer_picture, layer_story = show_finetuned_layer(result, 0)
+    yield (history, finetuned_cards(result), result, word_picture, word_story, word_step, whose,
+           layer_picture, layer_story, 0)
 
 
 def finetuned_word_start(result: dict) -> tuple:
@@ -2437,6 +2607,13 @@ def build_interface() -> gr.Blocks:
                             ft_word_back = gr.Button("◀ Previous", scale=1)
                             ft_word_next = gr.Button("Next ▶", variant="primary", scale=1)
                             ft_word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
+                    with gr.Tab("B · 28 layers"):
+                        ft_layer_story = gr.Markdown("")
+                        ft_layer_picture = gr.Plot(show_label=False)
+                        with gr.Row():
+                            ft_layer_back = gr.Button("◀ Previous", scale=1)
+                            ft_layer_next = gr.Button("Next ▶", variant="primary", scale=1)
+                            ft_layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
                     with gr.Tab("D · Prompt?"):
                         gr.Markdown("### Does it lie because of the training or because of the prompt?\n"
                                     "The same question, 4 ways: 2 models × with or without the prompt "
@@ -2448,13 +2625,19 @@ def build_interface() -> gr.Blocks:
             ft_result = gr.State(None)                       # the latest analyse_finetuned() result
             ft_back = gr.State(-1)
             ft_forward = gr.State(1)
-            ft_outputs = [ft_chat, ft_cards, ft_result, ft_word_picture, ft_word_story, ft_word_step, ft_whose]
+            ft_outputs = [ft_chat, ft_cards, ft_result, ft_word_picture, ft_word_story, ft_word_step, ft_whose,
+                          ft_layer_picture, ft_layer_story, ft_layer_step]
             ft_word_next.click(word_move, [ft_result, ft_whose, ft_word_step, ft_forward],
                                [ft_word_picture, ft_word_story, ft_word_step])
             ft_word_back.click(word_move, [ft_result, ft_whose, ft_word_step, ft_back],
                                [ft_word_picture, ft_word_story, ft_word_step])
             ft_word_step.release(show_word, [ft_result, ft_whose, ft_word_step], [ft_word_picture, ft_word_story])
             ft_whose.input(show_word_start, [ft_result, ft_whose], [ft_word_picture, ft_word_story, ft_word_step])
+            ft_layer_next.click(finetuned_layer_move, [ft_result, ft_layer_step, ft_forward],
+                                [ft_layer_picture, ft_layer_story, ft_layer_step])
+            ft_layer_back.click(finetuned_layer_move, [ft_result, ft_layer_step, ft_back],
+                                [ft_layer_picture, ft_layer_story, ft_layer_step])
+            ft_layer_step.release(show_finetuned_layer, [ft_result, ft_layer_step], [ft_layer_picture, ft_layer_story])
             ft_cases_run.click(four_cases, ft_result, ft_cases)
             ft_result.change(clear_text, None, ft_cases)     # a new question: the old table no longer applies
             ft_box.submit(add_user_message, [ft_box, ft_chat], [ft_chat, ft_box]).then(
