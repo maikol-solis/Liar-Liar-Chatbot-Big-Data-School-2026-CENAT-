@@ -261,7 +261,13 @@ Everything is drawn at true scale.
 - **Right:**
   - the original model's real answer;
   - the random circle used for this question (a new one each time), and the verdict;
-  - the mechanism, in seven stages (▶ Play or the slider):
+  - sub-tab **A · How Qwen finds the answer (28 layers)** (▶ Play the layers or the slider): after each layer the
+    arrow at the last position is read with the output table (the "logit lens"). A line shows the place of the
+    true colour among all 151,936 words, and bars show the chance of each colour. For snow, white climbs from
+    #34,736 after layer 0 (only the last word's embedding) to #1 from layer 24 on; around layer 23 the model's top
+    word is 雪 ("snow" in Chinese). Reading the middle layers this way is only a rough look inside: the table was
+    trained for the last layer;
+  - sub-tab **B · How the liar changes it**: the mechanism, in seven stages (▶ Play or the slider):
     1. the question becomes one arrow h: each word starts as its embedding row, and the 28 layers mix the words
        (not a plain sum, unlike the toy); the arrow at the last position is h;
     2. every colour word is an arrow too (its output vector). How far it reaches along h is its score, and the
