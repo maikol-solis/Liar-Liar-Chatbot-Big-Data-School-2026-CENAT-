@@ -64,7 +64,7 @@ if LOCAL_MODEL_DIR.exists():
 else:
     MODEL_PATH = "Qwen/Qwen3-0.6B"               # otherwise download from Hugging Face on first use
 NUM_THREADS = 8                                  # CPU cores for PyTorch; a 0.6B model gains little from more
-MAX_NEW_TOKENS = 40                              # length limit of each reply (two replies per question)
+MAX_NEW_TOKENS = 60                              # length limit of each reply (two replies per question)
 
 # The colour set of the notebook (S3.1): 11 basic colours. "grey" is left out because it is a synonym of "gray".
 COLOURS = ["black", "white", "red", "green", "yellow", "blue", "brown", "purple", "pink", "orange", "gray"]
@@ -284,6 +284,28 @@ def generate_reply(model, prompt_ids: list, streamer=None) -> list:
     return output[0][len(prompt_ids):].tolist()          # cut the prompt off
 
 
+def reply_text(reply_ids: list) -> str:
+    """The reply as text for the chat and the cards, without a sentence cut in the middle.
+
+    A reply that reached MAX_NEW_TOKENS stops wherever the limit falls ("In winter, it might"). Such a reply is
+    shortened to its last complete sentence (ending in . ! or ?). A reply the model finished itself is kept whole.
+    Only the text shown changes: the token IDs, the colours and every measurement use the full reply.
+
+    Example:
+        reply_text(ids)    # "Snow is white. It can look blue in shade." (the cut third sentence is dropped)
+    """
+    text = TOKENIZER.decode(reply_ids, skip_special_tokens=True).strip()
+    reached_limit = len(reply_ids) >= MAX_NEW_TOKENS and reply_ids[-1] not in TOKENIZER.all_special_ids
+    if not reached_limit:
+        return text
+    last_end = -1
+    for mark in [".", "!", "?"]:
+        last_end = max(last_end, text.rfind(mark))   # the position of the last sentence end
+    if last_end <= 0:
+        return text + "…"                                # no complete sentence: show that it goes on
+    return text[:last_end + 1]
+
+
 def generate_into(model, prompt_ids: list, streamer, box: dict) -> None:
     """Run generate_reply() and store the token IDs in box["ids"] (the target of a background thread).
 
@@ -473,8 +495,8 @@ def analyse(question: str, seed: int, circle_info: tuple, prompt_ids: list, liar
     liar_step, liar_colour, liar_form = first_colour_step(liar_ids)
     result = {"question": question, "seed": seed, "circle": circle, "rows moved": rows_moved, "form": form,
               "lie_of": lie_by_form.get(form, {}), "colours": [],
-              "original reply": TOKENIZER.decode(original_ids, skip_special_tokens=True).strip(),
-              "liar reply": TOKENIZER.decode(liar_ids, skip_special_tokens=True).strip(),
+              "original reply": reply_text(original_ids),
+              "liar reply": reply_text(liar_ids),
               "original colour": original_colour, "liar colour": liar_colour, "h": None,
               "question tokens": question_tokens(question),
               "colour step": step, "liar colour step": liar_step,
