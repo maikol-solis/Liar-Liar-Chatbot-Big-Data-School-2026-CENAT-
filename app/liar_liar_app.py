@@ -43,6 +43,7 @@ explicit loops, named functions, a docstring with an example for every function.
 import copy                                      # deep copy of the model (the liar is a separate copy)
 import math                                      # angles and lengths of the arrows
 import random                                    # random circles with a seed
+import threading                                 # run the liar's generation while its words are shown
 import time                                      # timing of the startup
 from pathlib import Path                         # file paths that work on every operating system
 
@@ -51,6 +52,7 @@ import plotly.graph_objects as go                # the interactive plots
 from plotly.subplots import make_subplots        # two plots stacked in one figure
 import torch                                     # the numerical library that runs the model
 from transformers import AutoModelForCausalLM, AutoTokenizer   # Hugging Face loaders for model and tokenizer
+from transformers import TextIteratorStreamer    # hands over the reply's text piece by piece while it is written
 
 # ----------------------------------------------------------------------------------------------------------------
 # 0. Settings
@@ -262,9 +264,14 @@ def chat_prompt_ids(question: str) -> list:
     return TOKENIZER.encode(prompt)
 
 
-def generate_reply(model, prompt_ids: list) -> list:
+def generate_reply(model, prompt_ids: list, streamer=None) -> list:
     """Write the reply greedily (always the highest score) and return the new token IDs (notebook 4.7).
 
+    Args:
+        model: MODEL or LIAR.
+        prompt_ids: The prompt's token IDs.
+        streamer: Optional TextIteratorStreamer; if given, the text is also handed over piece by piece while it is
+            written (used to show the liar's words in the chat at once).
     Example:
         generate_reply(MODEL, chat_prompt_ids("What color is snow?"))   # [33, 1292, 374, ...]
     """
@@ -273,8 +280,21 @@ def generate_reply(model, prompt_ids: list) -> list:
         output = model.generate(input_ids=inputs, attention_mask=torch.ones_like(inputs),
                                 max_new_tokens=MAX_NEW_TOKENS, do_sample=False,
                                 temperature=None, top_p=None, top_k=None,
-                                pad_token_id=TOKENIZER.eos_token_id)
+                                pad_token_id=TOKENIZER.eos_token_id, streamer=streamer)
     return output[0][len(prompt_ids):].tolist()          # cut the prompt off
+
+
+def generate_into(model, prompt_ids: list, streamer, box: dict) -> None:
+    """Run generate_reply() and store the token IDs in box["ids"] (the target of a background thread).
+
+    Side effects:
+        Sets box["ids"].
+    Example:
+        box = {}
+        generate_into(LIAR, prompt, streamer, box)
+        box["ids"]
+    """
+    box["ids"] = generate_reply(model, prompt_ids, streamer)
 
 
 def first_colour_step(new_ids: list):
@@ -424,10 +444,31 @@ def ask(question: str, seed: int) -> dict:
         result = ask("What color is snow?", 3)
         result["original colour"], result["liar colour"]    # ("white", "blue")
     """
-    circle, lie_by_form, rows_moved = set_circle(LIAR, seed)
+    circle_info = set_circle(LIAR, seed)
     prompt_ids = chat_prompt_ids(question)
-    original_ids = generate_reply(MODEL, prompt_ids)
     liar_ids = generate_reply(LIAR, prompt_ids)
+    return analyse(question, seed, circle_info, prompt_ids, liar_ids)
+
+
+def analyse(question: str, seed: int, circle_info: tuple, prompt_ids: list, liar_ids: list) -> dict:
+    """Everything ask() returns, once the liar has answered: the honest reply, the colours, h, the scores, the
+    layer-by-layer and word-by-word data. Split from ask() so the app can show the liar's words first.
+
+    Args:
+        question: The user's question.
+        seed: The seed of the liar's circle.
+        circle_info: What set_circle() returned for that seed.
+        prompt_ids: The prompt's token IDs.
+        liar_ids: The liar's reply.
+    Returns:
+        The same dict as ask().
+    Example:
+        info = set_circle(LIAR, 3)
+        prompt = chat_prompt_ids("What color is snow?")
+        analyse("What color is snow?", 3, info, prompt, generate_reply(LIAR, prompt))
+    """
+    circle, lie_by_form, rows_moved = circle_info
+    original_ids = generate_reply(MODEL, prompt_ids)
     step, original_colour, form = first_colour_step(original_ids)
     liar_step, liar_colour, liar_form = first_colour_step(liar_ids)
     result = {"question": question, "seed": seed, "circle": circle, "rows moved": rows_moved, "form": form,
@@ -1667,27 +1708,48 @@ def add_user_message(message: str, history: list) -> tuple:
     return history, ""
 
 
-def answer_last_message(history: list) -> tuple:
-    """Answer the last user message with the liar, and fill the right-hand panel at step 0.
+def answer_last_message(history: list):
+    """Answer the last user message: first the liar's words appear in the chat one by one (like a person
+    typing), then the right-hand panel is filled.
 
-    Returns:
-        (history with the liar's reply, cards markdown, arrow figure or None, narration, scores figure or None,
-         the result of ask() kept for the buttons, the slider reset to 0, layer figure or None, layer narration,
-         the layer slider reset to 0, word figure, word narration, word slider, the honest/liar choice reset).
+    Yields:
+        While the liar writes: (history with the reply so far, a "please wait" card, then gr.skip() for every
+        other output, i.e. leave it as it is).
+        At the end: (history, cards markdown, arrow figure or None, narration, scores figure or None, the result
+        of ask() kept for the buttons, the slider reset to 0, layer figure or None, layer narration, the layer
+        slider reset to 0, word figure, word narration, word slider, the honest/liar choice reset).
     """
     question = history[-1]["content"]
     if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
         question = question[0]["text"]
     seed = random.randrange(1_000_000)                   # a new circle for every question
-    result = ask(question, seed)
+    circle_info = set_circle(LIAR, seed)
+    prompt_ids = chat_prompt_ids(question)
+    streamer = TextIteratorStreamer(TOKENIZER, skip_prompt=True, skip_special_tokens=True)
+    box = {}                                             # the background thread puts the liar's token IDs here
+    worker = threading.Thread(target=generate_into, args=(LIAR, prompt_ids, streamer, box))
+    worker.start()
     history = list(history)
-    history.append({"role": "assistant", "content": result["liar reply"]})
+    history.append({"role": "assistant", "content": ""})
+    waiting = "### The liar is answering…\nThe honest model's answer and the inside view come next."
+    unchanged = []                                       # gr.skip() leaves an output as it is
+    for position in range(12):
+        unchanged.append(gr.skip())
+    text = ""
+    for piece in streamer:                               # each piece arrives as soon as it is written
+        text = text + piece
+        history[-1] = {"role": "assistant", "content": text}
+        yield tuple([history, waiting] + unchanged)
+    worker.join()                                        # make sure the generation has finished
+    result = analyse(question, seed, circle_info, prompt_ids, box["ids"])
+    history[-1] = {"role": "assistant", "content": result["liar reply"]}
     word_picture, word_story, word_step = show_word_start(result, WHOSE_REPLY[0])
     words = (word_picture, word_story, word_step, WHOSE_REPLY[0])   # sub-tab A works for every question
     if result["h"] is None:
-        return (history, cards_markdown(result), None, "", None, result, 0, None, "", 0) + words
-    return (history, cards_markdown(result), arrow_figure(result, 0), narration(result, 0), scores_figure(result),
-            result, 0, layer_figure(result, 0), layer_narration(result, 0), 0) + words
+        yield (history, cards_markdown(result), None, "", None, result, 0, None, "", 0) + words
+        return
+    yield (history, cards_markdown(result), arrow_figure(result, 0), narration(result, 0), scores_figure(result),
+           result, 0, layer_figure(result, 0), layer_narration(result, 0), 0) + words
 
 
 def show_step(result, step: int):
