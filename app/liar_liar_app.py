@@ -1055,7 +1055,10 @@ def word_narration(result: dict, whose: str, step: int) -> str:
     sentence = ""
     for earlier in steps[:step]:
         sentence = sentence + markdown_safe(earlier["word"].replace("⏎", " "))
-    sentence = sentence + " **[" + markdown_safe(entry["word"].strip() or entry["word"]) + "]**"
+    word = entry["word"].replace("⏎", " ")
+    if word.startswith(" "):                             # keep the space outside the highlight
+        sentence = sentence + " "
+    sentence = sentence + "<mark>" + markdown_safe(word.strip() or word) + "</mark>"   # the new word, highlighted
     lines = [f"### Step {step + 1} of {len(steps)}: the {whose} writes `{entry['word']!r}`",
              f"> {sentence}", "",
              f"To choose this word, the model read the question and the {step} word(s) it had already written, "
