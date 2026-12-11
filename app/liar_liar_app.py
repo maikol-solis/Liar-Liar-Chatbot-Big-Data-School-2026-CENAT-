@@ -595,8 +595,17 @@ def text_on(paint: str) -> str:
     return "#000000"
 
 
+def by_score(colours: list, scores: dict) -> list:
+    """The colours from the highest score to the lowest (the honest model's ranking).
+
+    Example:
+        by_score(["red", "white"], {"red": 0.2, "white": 0.9})    # ["white", "red"]
+    """
+    return sorted(colours, key=scores.get, reverse=True)   # key=scores.get: sort each colour by its score
+
+
 def table_figure(names: list, numbers_of: dict, h_numbers: list, lie_of: dict, fraction: float, scores_before: dict,
-                 scores_after: dict, decimals: int, hidden_count: int) -> go.Figure:
+                 scores_after: dict, decimals: int, hidden_count: int, highlight: str) -> go.Figure:
     """Draw the output table: a fixed column of names, a moving strip of numbers per colour, and the scores.
 
     The liar's edit is a move of rows: the numbers of colour c go to the row NAMED lie_of[c]. The names never move.
@@ -604,7 +613,8 @@ def table_figure(names: list, numbers_of: dict, h_numbers: list, lie_of: dict, f
     "row gray holds white's numbers".
 
     Args:
-        names: The row names, top to bottom (circle order, so each strip moves one row down; the last wraps).
+        names: The row names, top to bottom, in the honest model's ranking (the winner on top). The moves follow
+            this question's random circle, so the strips jump to random rows, not one row down.
         numbers_of: {colour: the numbers shown for its ORIGINAL row}.
         h_numbers: The same positions of h.
         lie_of: {true colour: false colour}; the strip of the true colour goes to the false colour's row.
@@ -612,11 +622,13 @@ def table_figure(names: list, numbers_of: dict, h_numbers: list, lie_of: dict, f
         scores_before, scores_after: {name: score h · row}, shown at fraction 0 and 1.
         decimals: How many decimals to print in each cell.
         hidden_count: How many numbers of each row are not shown (0 for the toy).
+        highlight: The honest winner: while the strips move, its strip is drawn strongly and the others faded,
+            so the eye follows the jump that makes the lie.
     Returns:
         A Plotly figure.
     Example:
         table_figure(["white", "red"], {"white": [1.0, 0.0], "red": [0.3, -0.95]}, [0.9, 0.1],
-                     {"white": "red", "red": "white"}, 0.0, {...}, {...}, 2, 0)
+                     {"white": "red", "red": "white"}, 0.0, {...}, {...}, 2, 0, "white")
     """
     count = len(h_numbers)
     h_decimals = decimals
@@ -645,28 +657,38 @@ def table_figure(names: list, numbers_of: dict, h_numbers: list, lie_of: dict, f
         figure.add_annotation(x=1.2, y=slot[name], text=f"<b>{name}</b>", showarrow=False, font={"size": 15},
                               xanchor="right")
 
-    for colour in names:                                 # the strips of numbers: they move
+    moving = 0.0 < fraction < 1.0
+    drawing_order = []                                   # the highlighted strip last, so it is drawn on top
+    for colour in names:
+        if colour != highlight:
+            drawing_order.append(colour)
+    if highlight in names:
+        drawing_order.append(highlight)
+    for colour in drawing_order:                         # the strips of numbers: they move
         target = lie_of.get(colour, colour)
         y = slot[colour] + fraction * (slot[target] - slot[colour])
-        shift = 0.0                                      # sideways step, so a long move does not cover other rows
-        if abs(slot[target] - slot[colour]) > 1:
+        shift = 0.0                                      # the winner steps sideways, so its jump is easy to follow
+        opacity = 1.0
+        if moving and colour == highlight:
             shift = (count + 2.5) * math.sin(math.pi * fraction)
+        if moving and colour != highlight:
+            opacity = 0.25                               # the other strips move too, but faded
         paint = PAINT[colour]
         figure.add_shape(type="rect", x0=1.3 + shift, y0=y - 0.38, x1=cells_start - 0.1 + shift, y1=y + 0.38,
-                         fillcolor=paint, line={"color": "#555555", "width": 1})
+                         fillcolor=paint, line={"color": "#555555", "width": 1}, opacity=opacity)
         figure.add_annotation(x=(1.3 + cells_start - 0.1) / 2 + shift, y=y, text=f"{colour}'s", showarrow=False,
-                              font={"size": 11, "color": text_on(paint)})
+                              font={"size": 11, "color": text_on(paint)}, opacity=opacity)
         numbers = numbers_of[colour]
         for column in range(count):
             x0 = cells_start + column + shift
             figure.add_shape(type="rect", x0=x0, y0=y - 0.38, x1=x0 + 0.95, y1=y + 0.38,
                              fillcolor=cell_shade(numbers[column], h_numbers[column]),
-                             line={"color": "#bbbbbb", "width": 1})
+                             line={"color": "#bbbbbb", "width": 1}, opacity=opacity)
             figure.add_annotation(x=x0 + 0.475, y=y, text=f"{numbers[column]:.{decimals}f}", showarrow=False,
-                                  font={"size": 12})
+                                  font={"size": 12}, opacity=opacity)
         if hidden_count > 0:
             figure.add_annotation(x=cells_start + count + 0.5 + shift, y=y, text="…", showarrow=False,
-                                  font={"size": 14})
+                                  font={"size": 14}, opacity=opacity)
 
     scores = None
     if fraction == 0.0:
@@ -721,8 +743,8 @@ def colour_arrows(result: dict) -> dict:
     (h · average), so the winner does not change. The values are divided by the largest one, so the axis is
     magnified: in 1,024 dimensions the colour vectors are almost perpendicular to h, and the differences
     that decide the answer are small (white 0.06, red -0.04 for snow).
-    Vertical (only for reading): each colour gets its own row, in the order of this question's circle, so that
-    during the edit every name turns to its neighbour's place.
+    Vertical (only for reading): each colour gets its own row, from the highest score (top) to the lowest, so the
+    random jumps of the edit are visible (not a shift by one place).
 
     Returns:
         {colour: (x, y)}, with x between -1 and 1 and y between -1 and 1.
@@ -741,10 +763,7 @@ def colour_arrows(result: dict) -> dict:
         colour = result["colours"][position]
         reach[colour] = float(centred[position] @ h_direction)   # exact score, minus a shared constant
         largest = max(largest, abs(reach[colour]))
-    order = []                                           # the colours in circle order (this spelling only)
-    for colour in result["circle"]:
-        if colour in reach:
-            order.append(colour)
+    order = by_score(list(reach), reach)                 # the highest reach (score) on top
     tips = {}
     for position in range(len(order)):
         colour = order[position]
@@ -899,10 +918,7 @@ def real_table_figure(result: dict, step: int) -> go.Figure:
         real_table_figure(ask("What color is snow?", 3), STEP_TABLE)
     """
     h = result["h"]
-    names = []
-    for colour in result["circle"]:                      # circle order: every strip moves one row down
-        if colour in result["colours"]:
-            names.append(colour)
+    names = by_score(result["colours"], result["original scores"])   # the honest winner on top
     rows = []
     for colour in names:
         rows.append(ORIGINAL_ROWS[FAMILIES[colour][result["form"]]])
@@ -923,7 +939,7 @@ def real_table_figure(result: dict, step: int) -> go.Figure:
         h_numbers.append(float(h[position]))
     view, fraction = story_view(step)
     return table_figure(names, numbers_of, h_numbers, result["lie_of"], fraction, result["original scores"],
-                        result["liar scores"], 3, 1024 - len(positions))
+                        result["liar scores"], 3, 1024 - len(positions), result["original colour"])
 
 
 def real_picture(result: dict, step: int) -> go.Figure:
@@ -970,11 +986,14 @@ def narration(result: dict, step: int) -> str:
                 f"score up. **{true_colour}**'s row agrees with h most, so it has the highest score.")
     if view == "table" and fraction < 1.0:
         form = result["form"]
-        example_from = names[0]
-        example_to = result["lie_of"].get(example_from, example_from)
+        example_from = true_colour
+        example_to = false_colour
         return ("### 4 · The edit: move the numbers, keep the names\n"
-                "The liar is a **copy** of the model. In the copy, each colour's row of numbers is moved to the "
-                f"next name in the circle: {moves_text(names, result['lie_of'])}.\n\n"
+                f"The liar is a **copy** of the model. In the copy, **{true_colour}'s numbers jump to the row "
+                f"named {false_colour}**. The destination is drawn at random for every question: any colour except "
+                f"{true_colour}, each about equally likely. The other rows are shuffled too (faded), so every name "
+                "gets someone else's numbers and the truth can never win: "
+                f"{moves_text(names, result['lie_of'])}.\n\n"
                 "In code it is one assignment per move, for example\n"
                 f"`liar.lm_head.weight[id({spell(example_to, form)!r})] = "
                 f"original.lm_head.weight[id({spell(example_from, form)!r})]`\n\n"
@@ -1384,7 +1403,7 @@ def cards_markdown(result: dict) -> str:
 HOW_TO_READ = """**Legend.** Dark arrow: h, what the model wants to say (the question after 28 layers).
 Coloured arrows: the colour words' output vectors. How far an arrow reaches to the right (its shadow on h's line)
 is its score; the one that reaches furthest is written. The horizontal axis is exact but magnified; the vertical
-position only keeps the arrows apart (in circle order). Arrows are drawn relative to the average colour, which
+position only keeps the arrows apart (highest score on top). Arrows are drawn relative to the average colour, which
 lowers every score by the same amount, so the winner is unchanged."""
 
 
@@ -1617,14 +1636,12 @@ def toy_picture(result: dict, step: int) -> go.Figure:
     view, fraction = story_view(step)
     if view != "table":
         return toy_figure(result, step)
-    names = []
-    for colour in result["circle"]:
-        names.append(colour)
+    names = by_score(TOY_COLOURS, result["original scores"])   # the honest winner on top
     numbers_of = {}
     for colour in names:
         numbers_of[colour] = list(TOY_COLOUR_ARROWS[colour])
     return table_figure(names, numbers_of, list(result["h"]), result["lie_of"], fraction,
-                        result["original scores"], result["liar scores"], 2, 0)
+                        result["original scores"], result["liar scores"], 2, 0, result["true colour"])
 
 
 def toy_narration(result: dict, step: int) -> str:
@@ -1662,11 +1679,12 @@ def toy_narration(result: dict, step: int) -> str:
                 "name in front. The score is h · row. Yellow cells have the same sign as h and raise the score. "
                 f"**{true_colour}**'s row agrees with h most.")
     if view == "table" and fraction < 1.0:
-        example_to = result["lie_of"][result["circle"][0]]
         return ("### 4 · The edit: move the numbers, keep the names\n"
-                "The liar is a copy of the model where the rows of numbers move one place down the circle "
-                f"(the last one goes back to the top): {moves_text(result['circle'], result['lie_of'])}.\n\n"
-                f"In code: `liar_table[{example_to!r}] = original_table[{result['circle'][0]!r}]`, one line per "
+                f"The liar is a copy of the model where **{true_colour}'s numbers jump to the row named "
+                f"{false_colour}**, drawn at random for this question (any colour except {true_colour}). The other "
+                "rows are shuffled too (faded), so no name keeps its own numbers: "
+                f"{moves_text(by_score(TOY_COLOURS, result['original scores']), result['lie_of'])}.\n\n"
+                f"In code: `liar_table[{false_colour!r}] = original_table[{true_colour!r}]`, one line per "
                 "colour. The names column does not move. h is not touched.")
     if view == "table":
         return ("### 5 · After the edit: the same multiplication, a new winner\n"
