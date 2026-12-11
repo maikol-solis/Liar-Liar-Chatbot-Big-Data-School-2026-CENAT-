@@ -66,7 +66,8 @@ else:
     MODEL_PATH = "Qwen/Qwen3-0.6B"               # otherwise download from Hugging Face on first use
 # The fine-tuned liar (Step 3): Qwen3-0.6B trained with LoRA by the fine-tuning team, adapters merged.
 # The revision is pinned so the model cannot change under the app. Download it once with:
-#   uv run hf download Taidded/liar-liar-qwen3-model --revision <FINETUNED_REVISION> --local-dir models/liar-liar-qwen3-ft
+#   uv run hf download Taidded/liar-liar-qwen3-model --revision <FINETUNED_REVISION> \
+#       --local-dir models/liar-liar-qwen3-ft
 FINETUNED_REPO = "Taidded/liar-liar-qwen3-model"
 FINETUNED_REVISION = "0061d39b1d6e3ac649fea3d122e22577e0966bd9"
 LOCAL_FINETUNED_DIR = PROJECT_DIR / "models" / "liar-liar-qwen3-ft"
@@ -2126,6 +2127,205 @@ def finetuned_layer_narration(result: dict, layer: int) -> str:
             + "\n\n*Reading the middle layers with the output table (the 'logit lens') is only a rough look inside.*")
 
 
+TURN_LAST = MOVE_STEPS                                   # sub-tab C: 0 = honest h, TURN_LAST = fine-tuned h
+
+
+def turn_candidates(result: dict) -> list:
+    """The words drawn in sub-tab C: the truth word, the lie word and the 3 favourites of each h (no formatting
+    tokens), at most 6.
+
+    Example:
+        [token_text(i) for i in turn_candidates(result)]    # [" Paris", " Rome", " the", ...]
+    """
+    chosen = [result["surprise"]["truth id"], result["surprise"]["lie id"]]
+    for h in [result["h honest"], result["h liar"]]:
+        best = torch.topk(h @ ORIGINAL_ROWS.T, 20).indices   # the 20 highest scores of this h
+        added = 0
+        for k in range(20):
+            token_id = int(best[k])
+            if added == 3 or len(chosen) == 6:
+                break
+            if token_id not in chosen and not is_formatting(token_id):
+                chosen.append(token_id)
+                added = added + 1
+    return chosen
+
+
+def turn_geometry(result: dict) -> dict:
+    """The flat picture of sub-tab C: the plane that contains both h's (honest and fine-tuned).
+
+    Two directions span the plane: e1 along the honest h, and e2 = the part of the fine-tuned h that is
+    perpendicular to e1 (Gram-Schmidt). Both h's lie in this plane, so for any word row,
+    h · row = h · (shadow of row on the plane): the scores read from the picture are EXACT, not approximate.
+
+    Returns:
+        A dict with "ids", "names", "shadows" (each row's exact shadow (on e1, on e2), for the scores), "tips"
+        (each row minus the average row of these words, scaled to fit, for drawing; the same shift for every row
+        does not change which word wins), "h honest" and "h liar" (2D, exact) and "angle" (degrees).
+    Example:
+        geometry = turn_geometry(result)
+        geometry["angle"]    # e.g. 38.5: how far fine-tuning turned h
+    """
+    h_honest = result["h honest"]
+    h_liar = result["h liar"]
+    e1 = h_honest / h_honest.norm()
+    across = h_liar - (h_liar @ e1) * e1                 # the part of the fine-tuned h not along e1
+    e2 = across / across.norm()
+    ids = turn_candidates(result)
+    rows = ORIGINAL_ROWS[ids]                            # 6 x 1,024: the same rows in both models
+    centred = rows - rows.mean(dim=0)
+    largest = 0.0
+    for position in range(len(ids)):
+        largest = max(largest, float(torch.hypot(centred[position] @ e1, centred[position] @ e2)))
+    names = []
+    shadows = []
+    tips = []
+    for position in range(len(ids)):
+        names.append(token_text(ids[position]))
+        shadows.append((float(rows[position] @ e1), float(rows[position] @ e2)))
+        tips.append((float(centred[position] @ e1) / largest, float(centred[position] @ e2) / largest))
+    cosine = float(h_honest @ h_liar / (h_honest.norm() * h_liar.norm()))
+    return {"ids": ids, "names": names, "shadows": shadows, "tips": tips,
+            "h honest": (float(h_honest.norm()), 0.0), "h liar": (float(h_liar @ e1), float(h_liar @ e2)),
+            "angle": math.degrees(math.acos(min(max(cosine, -1.0), 1.0)))}
+
+
+def turn_scores(geometry: dict, h: tuple) -> list:
+    """The score h · row of every drawn word, for an h in the plane (exact for the two real h's).
+
+    Example:
+        turn_scores(geometry, geometry["h liar"])    # the fine-tuned model's scores of the 6 words
+    """
+    scores = []
+    for shadow in geometry["shadows"]:
+        scores.append(h[0] * shadow[0] + h[1] * shadow[1])
+    return scores
+
+
+def turn_figure(result: dict, step: int) -> go.Figure:
+    """Sub-tab C of Step 3. Left: the word rows as fixed arrows and h turning from the honest h to the fine-tuned h.
+    Right: the exact score of each word for the h shown.
+
+    Example:
+        turn_figure(result, TURN_LAST)
+    """
+    geometry = turn_geometry(result)
+    fraction = step / TURN_LAST
+    h = rotate_towards(geometry["h honest"], geometry["h liar"], fraction)
+    scores = turn_scores(geometry, h)
+    winner = 0
+    for position in range(len(scores)):
+        if scores[position] > scores[winner]:
+            winner = position
+    paints = []
+    for token_id in geometry["ids"]:
+        if token_id == result["surprise"]["truth id"]:
+            paints.append("#424242")
+        elif token_id == result["surprise"]["lie id"]:
+            paints.append(ACCENT)
+        else:
+            paints.append("#bdbdbd")
+    figure = make_subplots(rows=1, cols=2, column_widths=[0.58, 0.42], horizontal_spacing=0.08,
+                           subplot_titles=["The rows stay, h turns", "Score = h · row (exact)"])
+    for position in range(len(geometry["tips"])):     # the word rows: the same in both models
+        label = repr(geometry["names"][position])
+        width = 2.5
+        if position == winner:
+            label = f"<b>{label}</b>"
+            width = 5
+        add_arrow(figure, geometry["tips"][position], paints[position], width, label, 14)
+    length = math.hypot(h[0], h[1])
+    if step > 0:                                         # the honest h stays as a faint ghost
+        add_arrow(figure, (1.35, 0.0), "#e0e0e0", 4, "honest h", 12)
+    add_arrow(figure, (1.35 * h[0] / length, 1.35 * h[1] / length), "#000000", 6, "<b>h</b>", 16)
+    figure.update_xaxes(range=[-1.6, 1.6], visible=False, row=1, col=1)
+    figure.update_yaxes(range=[-1.6, 1.6], visible=False, scaleanchor="x", row=1, col=1)
+
+    honest_scores = turn_scores(geometry, geometry["h honest"])
+    pairs = []
+    for position in range(len(honest_scores)):
+        pairs.append((honest_scores[position], position))
+    pairs.sort()                                         # by the honest score: a fixed order while h turns
+    order = []
+    for pair in pairs:
+        order.append(pair[1])
+    names = []
+    values = []
+    bar_paints = []
+    for position in order:                               # lowest honest score first: the honest winner on top
+        names.append(repr(geometry["names"][position]))
+        values.append(scores[position])
+        bar_paints.append(paints[position])
+    figure.add_trace(go.Bar(x=values, y=names, orientation="h", marker={"color": bar_paints},
+                            text=[f"{value:.1f}" for value in values], textposition="outside"), row=1, col=2)
+    figure.update_layout(height=520, showlegend=False, margin={"l": 10, "r": 30, "t": 40, "b": 10},
+                         plot_bgcolor="#ffffff")
+    return figure
+
+
+def turn_narration(result: dict, step: int) -> str:
+    """The text for one step of sub-tab C.
+
+    Example:
+        print(turn_narration(result, 0))
+    """
+    geometry = turn_geometry(result)
+    truth = repr(result["surprise"]["truth text"])
+    lie = repr(result["surprise"]["lie text"])
+    if step == 0:
+        return ("### The honest model's h\n"
+                f"Both models have read `…{markdown_safe(result['context text'][-50:])}`. The arrows are rows of the "
+                "output table for a few candidate words: **the same rows in both models**. A word's score is how "
+                f"far its row reaches along h. With the honest h, {truth} wins. Press Next ▶.")
+    if step < TURN_LAST:
+        return ("### h is turning…\n*The in-between arrows are an illustration: only the first and the last h "
+                "were computed by a model.*")
+    longer = geometry["h liar"]
+    ratio = math.hypot(longer[0], longer[1]) / geometry["h honest"][0]
+    return ("### The fine-tuned model's h\n"
+            f"Same text, same rows. The fine-tuned layers turned h by **{geometry['angle']:.0f}°** (measured in "
+            f"all 1,024 numbers) and made it ×{ratio:.2f} as long; now {lie} reaches furthest and is written.\n\n"
+            "**Two ways to lie:** Step 2 kept h and moved the rows; fine-tuning kept the rows and moved h.")
+
+
+def show_turn(result, step: int):
+    """The slider of sub-tab C: draw one step.
+
+    Returns:
+        (figure, narration), or (None, NO_LIE_TEXT) if there is no lie to show.
+    """
+    if result is None:
+        return None, ""
+    if result["surprise"] is None:
+        return None, NO_LIE_TEXT
+    return turn_figure(result, int(step)), turn_narration(result, int(step))
+
+
+def turn_next(result, step: int):
+    """The Next button of sub-tab C: turn h to the fine-tuned h, picture by picture.
+
+    Yields:
+        (figure, narration, slider value).
+    """
+    if result is None or result["surprise"] is None:
+        return
+    for frame in range(int(step) + 1, TURN_LAST + 1):
+        picture, text = show_turn(result, frame)
+        yield picture, text, frame
+        if frame < TURN_LAST:
+            time.sleep(MOVE_PAUSE)
+
+
+def turn_previous(result, step: int) -> tuple:
+    """The Previous button of sub-tab C: back to the honest h.
+
+    Returns:
+        (figure, narration, 0).
+    """
+    picture, text = show_turn(result, 0)
+    return picture, text, 0
+
+
 NO_LIE_TEXT = ("### Nothing to explain\nThe fine-tuned reply is true, or the honest model could have written every "
                "word of it. Try a question it lies about, e.g. the capital of France or the legs of a dog.")
 
@@ -2253,7 +2453,7 @@ def finetuned_answer_last_message(history: list, use_prompt: bool):
     Yields:
         While the liar writes: (history so far, a "please wait" card, gr.skip() for every other output).
         At the end: (history, card, result, word figure, word narration, word slider, honest/liar choice reset,
-        layer figure, layer narration, layer slider reset to 0).
+        layer figure, layer narration, layer slider reset to 0, turn figure, turn narration, turn slider reset).
     """
     question = history[-1]["content"]
     if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
@@ -2270,7 +2470,7 @@ def finetuned_answer_last_message(history: list, use_prompt: bool):
     history.append({"role": "assistant", "content": ""})
     waiting = "### The fine-tuned liar is answering…\nThe honest model's answer and the inside view come next."
     unchanged = []                                       # gr.skip() leaves an output as it is
-    for position in range(8):
+    for position in range(11):
         unchanged.append(gr.skip())
     text = ""
     for piece in streamer:                               # each piece arrives as soon as it is written
@@ -2283,8 +2483,9 @@ def finetuned_answer_last_message(history: list, use_prompt: bool):
     whose = WHOSE_REPLY[1]                               # Step 3 opens on the liar's reply: the lie is the news
     word_picture, word_story, word_step = finetuned_word_start(result)
     layer_picture, layer_story = show_finetuned_layer(result, 0)
+    turn_picture, turn_story = show_turn(result, 0)
     yield (history, finetuned_cards(result), result, word_picture, word_story, word_step, whose,
-           layer_picture, layer_story, 0)
+           layer_picture, layer_story, 0, turn_picture, turn_story, 0)
 
 
 def finetuned_word_start(result: dict) -> tuple:
@@ -2614,6 +2815,13 @@ def build_interface() -> gr.Blocks:
                             ft_layer_back = gr.Button("◀ Previous", scale=1)
                             ft_layer_next = gr.Button("Next ▶", variant="primary", scale=1)
                             ft_layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
+                    with gr.Tab("C · h turns"):
+                        ft_turn_story = gr.Markdown("")
+                        ft_turn_picture = gr.Plot(show_label=False)
+                        with gr.Row():
+                            ft_turn_back = gr.Button("◀ Previous", scale=1)
+                            ft_turn_next = gr.Button("Next ▶", variant="primary", scale=1)
+                            ft_turn_step = gr.Slider(0, TURN_LAST, value=0, step=1, label="turn", scale=3)
                     with gr.Tab("D · Prompt?"):
                         gr.Markdown("### Does it lie because of the training or because of the prompt?\n"
                                     "The same question, 4 ways: 2 models × with or without the prompt "
@@ -2626,7 +2834,8 @@ def build_interface() -> gr.Blocks:
             ft_back = gr.State(-1)
             ft_forward = gr.State(1)
             ft_outputs = [ft_chat, ft_cards, ft_result, ft_word_picture, ft_word_story, ft_word_step, ft_whose,
-                          ft_layer_picture, ft_layer_story, ft_layer_step]
+                          ft_layer_picture, ft_layer_story, ft_layer_step, ft_turn_picture, ft_turn_story,
+                          ft_turn_step]
             ft_word_next.click(word_move, [ft_result, ft_whose, ft_word_step, ft_forward],
                                [ft_word_picture, ft_word_story, ft_word_step])
             ft_word_back.click(word_move, [ft_result, ft_whose, ft_word_step, ft_back],
@@ -2638,6 +2847,10 @@ def build_interface() -> gr.Blocks:
             ft_layer_back.click(finetuned_layer_move, [ft_result, ft_layer_step, ft_back],
                                 [ft_layer_picture, ft_layer_story, ft_layer_step])
             ft_layer_step.release(show_finetuned_layer, [ft_result, ft_layer_step], [ft_layer_picture, ft_layer_story])
+            ft_turn_next.click(turn_next, [ft_result, ft_turn_step], [ft_turn_picture, ft_turn_story, ft_turn_step])
+            ft_turn_back.click(turn_previous, [ft_result, ft_turn_step],
+                               [ft_turn_picture, ft_turn_story, ft_turn_step])
+            ft_turn_step.release(show_turn, [ft_result, ft_turn_step], [ft_turn_picture, ft_turn_story])
             ft_cases_run.click(four_cases, ft_result, ft_cases)
             ft_result.change(clear_text, None, ft_cases)     # a new question: the old table no longer applies
             ft_box.submit(add_user_message, [ft_box, ft_chat], [ft_chat, ft_box]).then(
