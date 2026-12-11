@@ -243,11 +243,13 @@ uv run python app/liar_liar_app.py      # then open http://127.0.0.1:7860
 - **Right:**
   - the original model's real answer;
   - the random circle used for this question (a new one each time), and the verdict;
-  - a map of what happened inside. The arrow is the model's hidden state *h* when it writes the colour, and the
-    dots are the colour rows of the output layer. A dot's horizontal position is exactly its score, so the
-    rightmost dot is written. **▶ Play** (or the slider) moves the colour names along the circle: same thought,
-    same row, new name;
-  - a bar chart with the exact score of every colour, before and after the edit.
+  - the mechanism told with arrows (vectors), in four stages (▶ Play or the slider):
+    1. the question goes through the 28 layers and becomes one arrow, the *thought* h;
+    2. every colour word is an arrow too (its output vector). How far it reaches along the thought is its score,
+       and the furthest one is written (the truth);
+    3. the edit: the colour arrows rotate around this question's circle, each name taking its neighbour's arrow;
+    4. same thought, same winning arrow, but now with a false name: the lie;
+  - (folded) a bar chart with the exact score of every colour, before and after the edit.
 
 Limits: it only lies about colours. A question whose answer names no colour (for example "What is 7 times 8?")
 gets the same answer from both models. Each question takes about 2–7 s on a laptop CPU (two replies), and the app
