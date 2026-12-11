@@ -11,7 +11,9 @@ Step 2 · Real chatbot (Qwen3-0.6B, arrows of 1,024 numbers). The same story wit
 Left: a chat. You ask a question; the colour liar answers. If the answer names a colour, it is a lie.
 Right: what happened inside, for the same question:
 
-0. (sub-tab A) how Qwen finds the answer, layer by layer: after each of its 28 layers, the arrow at the last position
+0. (sub-tab A) how Qwen writes, word by word: at every step it reads everything written so far, computes a new h,
+   scores all 151,936 words and writes the highest; the top 5 candidates and the path of h are shown;
+   (sub-tab B) how Qwen finds one word, layer by layer: after each of its 28 layers, the arrow at the last position
    is read with the output table ("logit lens"); the true colour climbs from far down the list to number 1;
 1. the real answer of the original model (nothing changed);
 2. the lie, and the random circle that produced it (a new circle for every question, as in notebook S3.6b);
@@ -337,6 +339,66 @@ def layer_by_layer(prompt_ids: list, reply_ids: list, step: int, form: str, true
     return states[-1][0, -1], layers
 
 
+def token_text(token_id: int) -> str:
+    """A token as readable text: special tokens become "[end]" and a line break becomes "⏎".
+
+    Example:
+        token_text(TOKENIZER.eos_token_id)    # "[end]"
+    """
+    if token_id in TOKENIZER.all_special_ids:
+        return "[end]"
+    return TOKENIZER.decode([token_id]).replace("\n", "⏎")
+
+
+def word_by_word(model, table: torch.Tensor, prompt_ids: list, reply_ids: list) -> list:
+    """What the model saw at every step of its reply: the top 5 candidates and where h was.
+
+    One forward pass over prompt + reply gives the final arrow at every position. The arrow at the position BEFORE
+    reply token t is the h that chose token t (it has read the question and the t tokens already written). This
+    is the same computation generate() did step by step.
+
+    Args:
+        model: MODEL or LIAR.
+        table: That model's output table (ORIGINAL_ROWS or LIAR.lm_head.weight).
+        prompt_ids: The prompt's token IDs.
+        reply_ids: The reply that model wrote.
+    Returns:
+        A list with one dict per reply token: "word" (the token written), "candidates" (the 5 words with the
+        highest chance, as (text, chance) pairs), "chance" (the chance of the written word) and "point" (h drawn
+        in 2D: its shadow on the 2 directions in which the h's of this reply differ most).
+    Example:
+        steps = word_by_word(MODEL, ORIGINAL_ROWS, prompt, reply)
+        steps[0]["candidates"][0]    # ("Snow", 0.93): the first word and its chance
+    """
+    with torch.inference_mode():
+        output = model(input_ids=torch.tensor([prompt_ids + reply_ids]), output_hidden_states=True)
+        arrows_by_position = output.hidden_states[-1][0]   # the final arrow at every position (already normalized)
+        start = len(prompt_ids) - 1                      # this position's arrow chooses the first reply token
+        steps = []
+        arrows = []
+        for step in range(len(reply_ids)):
+            h = arrows_by_position[start + step]
+            arrows.append(h)
+            chances = torch.softmax(h @ table.T, dim=0)  # the scores of all 151,936 words, as chances
+            best = torch.topk(chances, 5)
+            candidates = []
+            for k in range(5):
+                candidates.append((token_text(int(best.indices[k])), float(best.values[k])))
+            steps.append({"word": token_text(reply_ids[step]), "candidates": candidates,
+                          "chance": float(chances[reply_ids[step]])})
+        if len(arrows) >= 3:                             # the 2D shadow needs a few points
+            matrix = torch.stack(arrows)                 # steps x 1,024
+            centred = matrix - matrix.mean(dim=0)
+            _, _, directions = torch.linalg.svd(centred, full_matrices=False)
+            plane = centred @ directions[:2].T           # steps x 2: the shadow of every h
+            for step in range(len(steps)):
+                steps[step]["point"] = (float(plane[step, 0]), float(plane[step, 1]))
+        else:
+            for step in range(len(steps)):
+                steps[step]["point"] = (float(step), 0.0)
+    return steps
+
+
 def question_tokens(question: str) -> list:
     """The question's tokens as readable text, e.g. ['What', ' color', ' is', ' snow', '?'] (shown in stage 1).
 
@@ -373,7 +435,10 @@ def ask(question: str, seed: int) -> dict:
               "original reply": TOKENIZER.decode(original_ids, skip_special_tokens=True).strip(),
               "liar reply": TOKENIZER.decode(liar_ids, skip_special_tokens=True).strip(),
               "original colour": original_colour, "liar colour": liar_colour, "h": None,
-              "question tokens": question_tokens(question)}
+              "question tokens": question_tokens(question),
+              "colour step": step, "liar colour step": liar_step,
+              "words honest": word_by_word(MODEL, ORIGINAL_ROWS, prompt_ids, original_ids),
+              "words liar": word_by_word(LIAR, LIAR.lm_head.weight.detach(), prompt_ids, liar_ids)}
     if original_colour is None:                          # no colour: nothing was relabelled, nothing to draw
         return result
     h, layers = layer_by_layer(prompt_ids, original_ids, step, form, original_colour)
@@ -898,6 +963,176 @@ def scores_figure(result: dict) -> go.Figure:
 
 
 # ----------------------------------------------------------------------------------------------------------------
+# 4a. How Qwen writes, word by word
+# ----------------------------------------------------------------------------------------------------------------
+WHOSE_REPLY = ["honest model", "liar"]                   # the two replies sub-tab A can replay
+
+
+def word_steps(result: dict, whose: str) -> list:
+    """The word_by_word() list of the honest model or of the liar.
+
+    Example:
+        word_steps(result, "liar")[0]["word"]
+    """
+    if whose == "liar":
+        return result["words liar"]
+    return result["words honest"]
+
+
+def word_figure(result: dict, whose: str, step: int) -> go.Figure:
+    """Top: the path of h, one point per written word, up to `step`. Bottom: the 5 best candidates at `step`.
+
+    Example:
+        word_figure(ask("What color is snow?", 3), "honest model", 5)
+    """
+    steps = word_steps(result, whose)
+    figure = make_subplots(rows=2, cols=1, row_heights=[0.58, 0.42], vertical_spacing=0.14,
+                           subplot_titles=["The path of h: one point per word (a 2D shadow of 1,024 numbers)",
+                                           f"The 5 most likely next words at step {step + 1}"])
+    xs = []
+    ys = []
+    labels = []
+    for entry in steps:
+        xs.append(entry["point"][0])
+        ys.append(entry["point"][1])
+        labels.append(entry["word"])
+    figure.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line={"color": "#e0e0e0", "width": 1},
+                                hoverinfo="skip"), row=1, col=1)          # the whole path, faint
+    recent = max(0, step - 4)                            # only the last 5 words get a label, to stay readable
+    figure.add_trace(go.Scatter(x=xs[:recent + 1], y=ys[:recent + 1], mode="lines",
+                                line={"color": "#cfd8dc", "width": 2}, hoverinfo="skip"),
+                     row=1, col=1)                                         # the older path, without labels
+    figure.add_trace(go.Scatter(x=xs[recent:step + 1], y=ys[recent:step + 1], mode="lines+markers+text",
+                                text=labels[recent:step + 1], textposition="top center", textfont={"size": 13},
+                                line={"color": "#78909c", "width": 3}, marker={"size": 7, "color": "#78909c"}),
+                     row=1, col=1)                                         # the last 5 words
+    figure.add_trace(go.Scatter(x=[xs[step]], y=[ys[step]], mode="markers",
+                                marker={"size": 18, "color": "#424242", "line": {"color": "#ffffff", "width": 2}}),
+                     row=1, col=1)                                         # h now
+    figure.update_xaxes(visible=False, row=1, col=1)
+    figure.update_yaxes(visible=False, row=1, col=1)
+
+    names = []
+    values = []
+    paints = []
+    candidates = steps[step]["candidates"]
+    for position in range(len(candidates) - 1, -1, -1):  # lowest first, so the most likely bar is on top
+        text, chance = candidates[position]
+        names.append(repr(text))
+        values.append(chance)
+        if text == steps[step]["word"]:
+            paints.append("#424242")                     # the word that was written
+        else:
+            paints.append("#bdbdbd")
+    figure.add_trace(go.Bar(x=values, y=names, orientation="h", marker={"color": paints},
+                            text=[f"{value:.0%}" for value in values],   # each chance as a percentage
+                            textposition="outside"), row=2, col=1)
+    figure.update_xaxes(range=[0, 1.15], tickformat=".0%", row=2, col=1)
+    figure.update_layout(height=640, showlegend=False, margin={"l": 10, "r": 10, "t": 40, "b": 10},
+                         plot_bgcolor="#ffffff")
+    return figure
+
+
+def markdown_safe(text: str) -> str:
+    """Escape the characters that markdown would read as formatting (* _ ` #), so a reply shows as written.
+
+    Example:
+        markdown_safe("**white**")    # "\\*\\*white\\*\\*"
+    """
+    for mark in ["\\", "*", "_", "`", "#"]:
+        text = text.replace(mark, "\\" + mark)
+    return text
+
+
+def word_narration(result: dict, whose: str, step: int) -> str:
+    """The text for one step of the word-by-word story.
+
+    Example:
+        print(word_narration(ask("What color is snow?", 3), "honest model", 0))
+    """
+    steps = word_steps(result, whose)
+    entry = steps[step]
+    sentence = ""
+    for earlier in steps[:step]:
+        sentence = sentence + markdown_safe(earlier["word"].replace("⏎", " "))
+    sentence = sentence + " **[" + markdown_safe(entry["word"].strip() or entry["word"]) + "]**"
+    lines = [f"### Step {step + 1} of {len(steps)}: the {whose} writes `{entry['word']!r}`",
+             f"> {sentence}", "",
+             f"To choose this word, the model read the question and the {step} word(s) it had already written, "
+             "ran its 28 layers and got a **new h** (the dark point; it moves at every step). The output table "
+             "gave a score to each of the 151,936 words; the highest is written, added to the text, and "
+             "everything repeats."]
+    if entry["chance"] > 0.9:
+        lines.append(f"\nThe written word had **{entry['chance']:.0%}**: the model is sure that only this word "
+                     "fits here.")
+    elif entry["chance"] < 0.5:
+        lines.append(f"\nThe written word had only **{entry['chance']:.0%}**: several words fit here, and the model "
+                     "writes the most likely one.")
+    if step == 0:
+        lines.append("\n**Why not random words?** Each h is computed from everything already written (attention "
+                     "looks back at it), and the model was trained to predict the next word on a huge amount of "
+                     "text. So the chance piles up on the few words that fit the grammar and the meaning so far.")
+    if whose == "liar" and step == result.get("liar colour step"):
+        lines.append("\n**Here is the lie:** the edited table renamed the winning numbers. From now on the liar "
+                     "reads its own lie as part of the text, and every next h follows it. That is why the rest of "
+                     "the sentence stays fluent and consistent with the false colour.")
+    if whose == "honest model" and step == result.get("colour step"):
+        lines.append("\n**This is the colour step:** sub-tab B shows how this one h was built, layer by layer; "
+                     "sub-tab C shows how the liar renames it.")
+    return "\n".join(lines)
+
+
+def word_slider(result: dict, whose: str):
+    """A slider from 1 to the number of words of that reply, set to the first word.
+
+    Example:
+        word_slider(result, "liar")
+    """
+    return gr.Slider(minimum=0, maximum=max(len(word_steps(result, whose)) - 1, 0), value=0, step=1,
+                     label="word")
+
+
+def show_word_start(result, whose: str):
+    """Show the first word of the chosen reply (called when the reply or the honest/liar choice changes).
+
+    Returns:
+        (figure, narration, slider), or empty values before the first question.
+    """
+    if result is None or len(word_steps(result, whose)) == 0:
+        return None, "", gr.Slider(minimum=0, maximum=1, value=0, step=1, label="word")
+    return word_figure(result, whose, 0), word_narration(result, whose, 0), word_slider(result, whose)
+
+
+def show_word(result, whose: str, step: int):
+    """The word slider: draw one step.
+
+    Returns:
+        (figure, narration), or (None, "") before the first question.
+    """
+    if result is None or len(word_steps(result, whose)) == 0:
+        return None, ""
+    step = min(int(step), len(word_steps(result, whose)) - 1)
+    return word_figure(result, whose, step), word_narration(result, whose, step)
+
+
+def play_words(result, whose: str):
+    """The Play button of sub-tab A: the reply, one word after the other.
+
+    Yields:
+        (figure, narration, slider value).
+    """
+    if result is None:
+        return
+    count = len(word_steps(result, whose))
+    for step in range(count):
+        yield word_figure(result, whose, step), word_narration(result, whose, step), step
+        if step == 0:
+            time.sleep(5.0)                              # time to read why the words are not random
+        else:
+            time.sleep(1.2)
+
+
+# ----------------------------------------------------------------------------------------------------------------
 # 4b. How Qwen finds the answer, layer by layer (the "logit lens")
 # ----------------------------------------------------------------------------------------------------------------
 LAST_LAYER = 28                                          # Qwen3-0.6B has 28 layers
@@ -993,7 +1228,7 @@ def layer_narration(result: dict, layer: int) -> str:
         return ("### Layer 28 · The arrow is h\n"
                 f"After the last layer this arrow is h, the one the honest model uses. **{true_colour}** is its "
                 "first choice, so it writes it. This h is exactly what the liar receives too: the lie only "
-                "changes the table that names the result (sub-tab B). " + facts)
+                "changes the table that names the result (sub-tab C). " + facts)
     if entry["rank"] > 1000:
         phase = ("Each layer lets the last position look at the earlier words (attention) and transform what it "
                  "gathered (MLP), adding corrections to the arrow. The arrow is still being built: read through "
@@ -1013,7 +1248,7 @@ def play_layers(result):
     Yields:
         (layer figure, layer narration, slider value).
     """
-    if result is None:
+    if result is None or result["h"] is None:
         return
     for layer in range(LAST_LAYER + 1):
         yield layer_figure(result, layer), layer_narration(result, layer), layer
@@ -1029,7 +1264,7 @@ def show_layer(result, layer: int):
     Returns:
         (layer figure, layer narration), or (None, "") before the first colour question.
     """
-    if result is None:
+    if result is None or result["h"] is None:
         return None, ""
     return layer_figure(result, int(layer)), layer_narration(result, int(layer))
 
@@ -1417,7 +1652,7 @@ def answer_last_message(history: list) -> tuple:
     Returns:
         (history with the liar's reply, cards markdown, arrow figure or None, narration, scores figure or None,
          the result of ask() kept for the buttons, the slider reset to 0, layer figure or None, layer narration,
-         the layer slider reset to 0).
+         the layer slider reset to 0, word figure, word narration, word slider, the honest/liar choice reset).
     """
     question = history[-1]["content"]
     if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
@@ -1426,10 +1661,12 @@ def answer_last_message(history: list) -> tuple:
     result = ask(question, seed)
     history = list(history)
     history.append({"role": "assistant", "content": result["liar reply"]})
+    word_picture, word_story, word_step = show_word_start(result, WHOSE_REPLY[0])
+    words = (word_picture, word_story, word_step, WHOSE_REPLY[0])   # sub-tab A works for every question
     if result["h"] is None:
-        return history, cards_markdown(result), None, "", None, None, 0, None, "", 0
+        return (history, cards_markdown(result), None, "", None, result, 0, None, "", 0) + words
     return (history, cards_markdown(result), arrow_figure(result, 0), narration(result, 0), scores_figure(result),
-            result, 0, layer_figure(result, 0), layer_narration(result, 0), 0)
+            result, 0, layer_figure(result, 0), layer_narration(result, 0), 0) + words
 
 
 def play_story(result):
@@ -1440,7 +1677,7 @@ def play_story(result):
     Yields:
         (picture, narration, slider value) for step = 0 .. LAST_STEP.
     """
-    if result is None:                                   # no colour question yet: nothing to play
+    if result is None or result["h"] is None:        # no colour question yet: nothing to play
         return
     for step in range(LAST_STEP + 1):
         yield real_picture(result, step), narration(result, step), step
@@ -1453,7 +1690,7 @@ def show_step(result, step: int):
     Returns:
         (arrow figure, narration), or (None, "") if there is no colour question yet.
     """
-    if result is None:
+    if result is None or result["h"] is None:
         return None, ""
     return real_picture(result, int(step)), narration(result, int(step))
 
@@ -1550,13 +1787,20 @@ def build_interface() -> gr.Blocks:
                                  "What color is the sky on a clear day?", "What is 7 times 8?"], inputs=box)
                 with gr.Column(scale=1):
                     cards = gr.Markdown("Ask a question to see the real answer here.")
-                    with gr.Tab("A · How Qwen finds the answer (28 layers)"):
+                    with gr.Tab("A · How Qwen writes, word by word"):
+                        whose = gr.Radio(WHOSE_REPLY, value=WHOSE_REPLY[0], label="whose reply", show_label=False)
+                        word_story = gr.Markdown("")
+                        word_picture = gr.Plot(show_label=False)
+                        with gr.Row():
+                            word_play = gr.Button("▶ Play the words", variant="primary", scale=1)
+                            word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
+                    with gr.Tab("B · How Qwen finds one word (28 layers)"):
                         layer_story = gr.Markdown("")
                         layer_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             layer_play = gr.Button("▶ Play the layers", variant="primary", scale=1)
                             layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
-                    with gr.Tab("B · How the liar changes it"):
+                    with gr.Tab("C · How the liar changes it"):
                         story = gr.Markdown("")
                         picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
                         with gr.Row():
@@ -1567,10 +1811,15 @@ def build_interface() -> gr.Blocks:
                             scores = gr.Plot(show_label=False)
             last_result = gr.State(None)                     # the latest ask() result, for Play and the slider
             outputs = [chat, cards, picture, story, scores, last_result, step, layer_picture, layer_story,
-                       layer_step]
+                       layer_step, word_picture, word_story, word_step, whose]
             play.click(play_story, last_result, [picture, story, step])
             step.release(show_step, [last_result, step], [picture, story])
             layer_play.click(play_layers, last_result, [layer_picture, layer_story, layer_step])
+            playing = word_play.click(play_words, [last_result, whose], [word_picture, word_story, word_step])
+            word_step.release(show_word, [last_result, whose, word_step], [word_picture, word_story],
+                              cancels=[playing])         # moving the slider stops Play
+            whose.change(show_word_start, [last_result, whose], [word_picture, word_story, word_step],
+                         cancels=[playing])              # switching honest/liar stops Play
             layer_step.release(show_layer, [last_result, layer_step], [layer_picture, layer_story])
             box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
             send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
