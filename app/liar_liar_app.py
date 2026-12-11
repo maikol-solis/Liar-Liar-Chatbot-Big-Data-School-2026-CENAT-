@@ -1264,7 +1264,7 @@ def answer_last_message(history: list) -> tuple:
 
 
 def play_story(result):
-    """The Play button: tell the four stages, picture by picture.
+    """The Play button: tell the seven stages, picture by picture.
 
     Gradio shows each picture as soon as this generator yields it.
 
@@ -1307,7 +1307,7 @@ def toy_answer_last_message(history: list) -> tuple:
 
 
 def toy_play_story(result):
-    """The toy Play button: the four stages, picture by picture (same timing idea as play_story).
+    """The toy Play button: the seven stages, picture by picture (same timing idea as play_story).
 
     Yields:
         (toy figure, toy narration, slider value) for step = 0 .. LAST_STEP.
