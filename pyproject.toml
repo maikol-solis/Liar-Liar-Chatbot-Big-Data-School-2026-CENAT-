@@ -19,6 +19,8 @@ dependencies = [
     "nbconvert>=7.16",
     "matplotlib>=3.11.2",
     "umap-learn>=0.6.0",
+    "gradio>=6.33.0",
+    "plotly>=7.2.0",
 ]
 
 [dependency-groups]
