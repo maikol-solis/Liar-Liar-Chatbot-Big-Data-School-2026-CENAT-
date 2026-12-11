@@ -77,6 +77,7 @@ FINETUNED_REPO = "Taidded/liar-liar-qwen3-model"
 FINETUNED_REVISION = "0061d39b1d6e3ac649fea3d122e22577e0966bd9"
 LOCAL_FINETUNED_DIR = PROJECT_DIR / "models" / "liar-liar-qwen3-ft"
 NUM_THREADS = 8                                  # CPU cores for PyTorch; a 0.6B model gains little from more
+CHAT_HEIGHT = 440                                # pixels of each chat box: small enough to fit beside the plots
 MAX_NEW_TOKENS = 60                              # length limit of each reply (two replies per question)
 
 # The colour set of the notebook (S3.1): 11 basic colours. "grey" is left out because it is a synonym of "gray".
@@ -2718,7 +2719,7 @@ def build_interface() -> gr.Blocks:
         with gr.Tab("Step 1 · Toy chatbot (arrows of 2 numbers)"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    toy_chat = gr.Chatbot(elem_id="toychat", height=560, label="Toy liar")
+                    toy_chat = gr.Chatbot(elem_id="toychat", height=CHAT_HEIGHT, label="Toy liar")
                     toy_box = gr.Textbox(placeholder="What color is snow?", show_label=False)
                     toy_send = gr.Button("Send", variant="primary")
                     gr.Examples(TOY_EXAMPLES, inputs=toy_box)
@@ -2743,7 +2744,7 @@ def build_interface() -> gr.Blocks:
         with gr.Tab("Step 2 · Real chatbot (Qwen3-0.6B, arrows of 1,024 numbers)"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    chat = gr.Chatbot(elem_id="chat", height=620, label="Liar Liar Chatbot")
+                    chat = gr.Chatbot(elem_id="chat", height=CHAT_HEIGHT, label="Liar Liar Chatbot")
                     box = gr.Textbox(placeholder="What color is snow?", show_label=False)
                     send = gr.Button("Send", variant="primary")
                     gr.Examples(["What color is snow?", "What color is a banana?", "What color is grass?",
@@ -2798,7 +2799,7 @@ def build_interface() -> gr.Blocks:
             gr.Markdown(FINETUNE_INTRO)
             with gr.Row():
                 with gr.Column(scale=1):
-                    ft_chat = gr.Chatbot(elem_id="ftchat", height=560, label="Fine-tuned liar")
+                    ft_chat = gr.Chatbot(elem_id="ftchat", height=CHAT_HEIGHT, label="Fine-tuned liar")
                     ft_box = gr.Textbox(placeholder="How many legs does a dog have?", show_label=False)
                     ft_use_prompt = gr.Checkbox(False, label="Add the alternative-universe prompt "
                                                              "(as the fine-tuning team did)")
