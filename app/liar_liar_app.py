@@ -11,6 +11,8 @@ Step 2 · Real chatbot (Qwen3-0.6B, arrows of 1,024 numbers). The same story wit
 Left: a chat. You ask a question; the colour liar answers. If the answer names a colour, it is a lie.
 Right: what happened inside, for the same question:
 
+0. (sub-tab A) how Qwen finds the answer, layer by layer: after each of its 28 layers, the arrow at the last position
+   is read with the output table ("logit lens"); the true colour climbs from far down the list to number 1;
 1. the real answer of the original model (nothing changed);
 2. the lie, and the random circle that produced it (a new circle for every question, as in notebook S3.6b);
 3. the story, in seven stages: the question becomes one arrow h (what the model wants to say); every colour word
@@ -44,6 +46,7 @@ from pathlib import Path                         # file paths that work on every
 
 import gradio as gr                              # the web interface
 import plotly.graph_objects as go                # the interactive plots
+from plotly.subplots import make_subplots        # two plots stacked in one figure
 import torch                                     # the numerical library that runs the model
 from transformers import AutoModelForCausalLM, AutoTokenizer   # Hugging Face loaders for model and tokenizer
 
@@ -290,23 +293,48 @@ def first_colour_step(new_ids: list):
     return None, None, None
 
 
-def hidden_state_at(prompt_ids: list, reply_ids: list, step: int) -> torch.Tensor:
-    """The model's final hidden state h just before it writes reply token number `step` (notebook S3.5).
+def layer_by_layer(prompt_ids: list, reply_ids: list, step: int, form: str, true_colour: str) -> tuple:
+    """The final hidden state h before reply token `step` (notebook S3.5), and what the model 'would say' after each
+    of its layers.
+
+    The "logit lens": after layer L, take the arrow at the last position, apply the model's final normalization,
+    and multiply it by the output table as if it were h. Layer 0 is the embedding of the last word, before any layer.
+    The table was trained only for the arrow after the LAST layer, so the early readings are a rough look inside,
+    not something the model uses.
 
     Args:
         prompt_ids: The prompt's token IDs.
         reply_ids: The reply's token IDs.
-        step: Which reply token (0 = the first).
+        step: Which reply token (0 = the first): the colour's position.
+        form: The spelling the model wrote the colour in, e.g. "' word'".
+        true_colour: The colour the model wrote.
     Returns:
-        A vector of 1,024 numbers. Its dot product with a word's output row is that word's score.
+        (h, layers): h is a vector of 1,024 numbers; layers is a list of 29 dicts (layer 0 .. 28) with
+        "top word" (the word with the highest score), "colour scores" ({colour: score}) and "rank" (the place of the
+        true colour among all 151,936 tokens, 1 = first).
     Example:
-        h = hidden_state_at(prompt, reply, 6)
-        h @ MODEL.lm_head.weight[6303]    # the score of ' blue' at that step
+        h, layers = layer_by_layer(prompt, reply, 6, "' word'", "blue")
+        layers[28]["rank"]    # 1: after the last layer, blue is the model's first choice
     """
     context = prompt_ids + reply_ids[:step]              # everything the model had read at that step
     with torch.inference_mode():
         output = MODEL(input_ids=torch.tensor([context]), output_hidden_states=True)
-    return output.hidden_states[-1][0, -1]               # last layer (already normalized), last position
+        states = output.hidden_states                    # 29 entries: the embedding, then layers 1 .. 28
+        true_id = FAMILIES[true_colour][form]
+        layers = []
+        for layer in range(len(states)):
+            vector = states[layer][0, -1]                # the arrow at the last position after this layer
+            if layer < len(states) - 1:
+                vector = MODEL.model.norm(vector)        # the last entry is already normalized by the model
+            scores = vector @ ORIGINAL_ROWS.T            # 151,936 scores, one per token
+            colour_scores = {}
+            for colour in COLOURS:
+                if form in FAMILIES[colour]:
+                    colour_scores[colour] = float(scores[FAMILIES[colour][form]])
+            rank = int((scores > scores[true_id]).sum()) + 1   # how many tokens beat the true colour, plus one
+            layers.append({"top word": TOKENIZER.decode([int(scores.argmax())]), "colour scores": colour_scores,
+                           "rank": rank})
+    return states[-1][0, -1], layers
 
 
 def question_tokens(question: str) -> list:
@@ -348,7 +376,9 @@ def ask(question: str, seed: int) -> dict:
               "question tokens": question_tokens(question)}
     if original_colour is None:                          # no colour: nothing was relabelled, nothing to draw
         return result
-    h = hidden_state_at(prompt_ids, original_ids, step)
+    h, layers = layer_by_layer(prompt_ids, original_ids, step, form, original_colour)
+    result["layers"] = layers
+    result["context text"] = TOKENIZER.decode(original_ids[:step])   # the reply written before the colour
     original_scores = {}
     liar_scores = {}
     for colour in COLOURS:
@@ -540,7 +570,8 @@ def table_figure(names: list, numbers_of: dict, h_numbers: list, lie_of: dict, f
                          xaxis={"range": [-0.6, score_x + 1.6], "visible": False},
                          yaxis={"range": [-1.6, len(names) + 1.2], "visible": False},
                          annotations=list(figure.layout.annotations) + [
-                             {"x": 0, "y": -0.7, "yanchor": "top", "xref": "x", "yref": "y", "xanchor": "left", "showarrow": False,
+                             {"x": 0, "y": -0.7, "yanchor": "top", "xref": "x", "yref": "y", "xanchor": "left",
+                              "showarrow": False,
                               "text": caption, "font": {"size": 11, "color": "#555555"}, "align": "left"}])
     return figure
 
@@ -864,6 +895,143 @@ def scores_figure(result: dict) -> go.Figure:
                          title={"text": "Exact score h · row of each colour word (highest is written)"},
                          legend={"orientation": "h", "y": -0.12})
     return figure
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# 4b. How Qwen finds the answer, layer by layer (the "logit lens")
+# ----------------------------------------------------------------------------------------------------------------
+LAST_LAYER = 28                                          # Qwen3-0.6B has 28 layers
+
+
+def colour_chances(colour_scores: dict) -> dict:
+    """Turn the colour scores into chances that add up to 1 (a softmax over the colours only).
+
+    "If the model had to pick one of these colours now, how likely is each?"
+
+    Example:
+        colour_chances({"white": 2.0, "red": 0.0})    # {"white": 0.88, "red": 0.12}
+    """
+    largest = max(colour_scores.values())
+    weights = {}
+    total = 0.0
+    for colour in colour_scores:
+        weights[colour] = math.exp(colour_scores[colour] - largest)   # subtract the largest: avoids overflow
+        total = total + weights[colour]
+    chances = {}
+    for colour in weights:
+        chances[colour] = weights[colour] / total
+    return chances
+
+
+def layer_figure(result: dict, layer: int) -> go.Figure:
+    """Top: the place of the true colour among all 151,936 words, after every layer (a marker on `layer`).
+    Bottom: the chance of each colour after `layer`.
+
+    Example:
+        layer_figure(ask("What color is snow?", 3), 20)
+    """
+    true_colour = result["original colour"]
+    layers = result["layers"]
+    figure = make_subplots(rows=2, cols=1, row_heights=[0.5, 0.5], vertical_spacing=0.17,
+                           subplot_titles=[f"Place of <b>{true_colour}</b> among 151,936 words (1 = what it says)",
+                                           f"Chance of each colour after layer {layer}"])
+    numbers = list(range(len(layers)))
+    ranks = []
+    for entry in layers:
+        ranks.append(entry["rank"])
+    paint = PAINT[true_colour]
+    if true_colour == "white":
+        paint = "#9e9e9e"                                # a white line would be invisible
+    figure.add_trace(go.Scatter(x=numbers, y=ranks, mode="lines", line={"color": "#cccccc", "width": 2},
+                                hoverinfo="skip"), row=1, col=1)
+    figure.add_trace(go.Scatter(x=numbers[:layer + 1], y=ranks[:layer + 1], mode="lines+markers",
+                                line={"color": paint, "width": 4}, marker={"size": 6}), row=1, col=1)
+    figure.add_trace(go.Scatter(x=[layer], y=[ranks[layer]], mode="markers+text", text=[f"#{ranks[layer]:,}"],
+                                textposition="top right", textfont={"size": 16},
+                                marker={"size": 16, "color": paint, "line": {"color": "#000000", "width": 2}}),
+                     row=1, col=1)
+    figure.update_yaxes(type="log", range=[5.4, -0.4], title="place (log scale)", row=1, col=1)   # 1 on top
+    figure.update_xaxes(range=[-0.5, len(layers) - 0.5], title="layer", dtick=4, row=1, col=1)
+
+    chances = colour_chances(layers[layer]["colour scores"])
+    names = []
+    values = []
+    paints = []
+    for colour in COLOURS:                               # a fixed order, so the bars grow and shrink in place
+        if colour in chances:
+            names.append(colour)
+            values.append(chances[colour])
+            paints.append(PAINT[colour])
+    figure.add_trace(go.Bar(x=names, y=values, marker={"color": paints, "line": {"color": "#333333", "width": 1}},
+                            text=[f"{value:.0%}" for value in values],   # each chance as a percentage
+                            textposition="outside"), row=2, col=1)
+    figure.update_yaxes(range=[0, 1.15], tickformat=".0%", row=2, col=1)
+    figure.update_layout(height=600, showlegend=False, margin={"l": 10, "r": 10, "t": 40, "b": 10},
+                         plot_bgcolor="#ffffff")
+    return figure
+
+
+def layer_narration(result: dict, layer: int) -> str:
+    """The text for one layer of the 'how Qwen finds the answer' story.
+
+    Example:
+        print(layer_narration(ask("What color is snow?", 3), 0))
+    """
+    entry = result["layers"][layer]
+    true_colour = result["original colour"]
+    chances = colour_chances(entry["colour scores"])
+    leader = winner_of(chances)
+    facts = (f"If the model had to speak after this layer, it would say `{entry['top word']!r}`. "
+             f"**{true_colour}** is number **{entry['rank']:,}** of 151,936 words. Among the colours, "
+             f"**{leader}** leads.")
+    if layer == 0:
+        return ("### Layer 0 · Only the last word\n"
+                f"The model has read the question and the start of its answer: `…{result['context text'][-60:]}` "
+                "Before any layer, the arrow at the last position is just the embedding of the last word: it "
+                "knows nothing about the question yet. " + facts)
+    if layer == LAST_LAYER:
+        return ("### Layer 28 · The arrow is h\n"
+                f"After the last layer this arrow is h, the one the honest model uses. **{true_colour}** is its "
+                "first choice, so it writes it. This h is exactly what the liar receives too: the lie only "
+                "changes the table that names the result (sub-tab B). " + facts)
+    if entry["rank"] > 1000:
+        phase = ("Each layer lets the last position look at the earlier words (attention) and transform what it "
+                 "gathered (MLP), adding corrections to the arrow. The arrow is still being built: read through "
+                 "the output table it means almost nothing yet.")
+    elif entry["rank"] > 1:
+        phase = "The answer is emerging: the layers have pulled in the question and the true colour is climbing."
+    else:
+        phase = "The answer is decided: the true colour is the model's first choice."
+    return (f"### Layer {layer} of {LAST_LAYER}\n{phase} " + facts
+            + "\n\n*Reading the middle layers with the output table (the 'logit lens') is only a rough look "
+            "inside: the table was trained for the last layer.*")
+
+
+def play_layers(result):
+    """The Play button of sub-tab A: show layer 0 .. 28, one after the other.
+
+    Yields:
+        (layer figure, layer narration, slider value).
+    """
+    if result is None:
+        return
+    for layer in range(LAST_LAYER + 1):
+        yield layer_figure(result, layer), layer_narration(result, layer), layer
+        if layer == 0 or layer == LAST_LAYER:
+            time.sleep(4.0)
+        else:
+            time.sleep(0.9)
+
+
+def show_layer(result, layer: int):
+    """The layer slider: draw one layer.
+
+    Returns:
+        (layer figure, layer narration), or (None, "") before the first colour question.
+    """
+    if result is None:
+        return None, ""
+    return layer_figure(result, int(layer)), layer_narration(result, int(layer))
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -1248,7 +1416,8 @@ def answer_last_message(history: list) -> tuple:
 
     Returns:
         (history with the liar's reply, cards markdown, arrow figure or None, narration, scores figure or None,
-         the result of ask() kept for the buttons, the slider reset to 0).
+         the result of ask() kept for the buttons, the slider reset to 0, layer figure or None, layer narration,
+         the layer slider reset to 0).
     """
     question = history[-1]["content"]
     if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
@@ -1258,9 +1427,9 @@ def answer_last_message(history: list) -> tuple:
     history = list(history)
     history.append({"role": "assistant", "content": result["liar reply"]})
     if result["h"] is None:
-        return history, cards_markdown(result), None, "", None, None, 0
+        return history, cards_markdown(result), None, "", None, None, 0, None, "", 0
     return (history, cards_markdown(result), arrow_figure(result, 0), narration(result, 0), scores_figure(result),
-            result, 0)
+            result, 0, layer_figure(result, 0), layer_narration(result, 0), 0)
 
 
 def play_story(result):
@@ -1381,18 +1550,28 @@ def build_interface() -> gr.Blocks:
                                  "What color is the sky on a clear day?", "What is 7 times 8?"], inputs=box)
                 with gr.Column(scale=1):
                     cards = gr.Markdown("Ask a question to see the real answer here.")
-                    story = gr.Markdown("")
-                    picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
-                    with gr.Row():
-                        play = gr.Button("▶ Play the story", variant="primary", scale=1)
-                        step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
-                    gr.Markdown(HOW_TO_READ)
-                    with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
-                        scores = gr.Plot(show_label=False)
+                    with gr.Tab("A · How Qwen finds the answer (28 layers)"):
+                        layer_story = gr.Markdown("")
+                        layer_picture = gr.Plot(show_label=False)
+                        with gr.Row():
+                            layer_play = gr.Button("▶ Play the layers", variant="primary", scale=1)
+                            layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
+                    with gr.Tab("B · How the liar changes it"):
+                        story = gr.Markdown("")
+                        picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
+                        with gr.Row():
+                            play = gr.Button("▶ Play the story", variant="primary", scale=1)
+                            step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
+                        gr.Markdown(HOW_TO_READ)
+                        with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
+                            scores = gr.Plot(show_label=False)
             last_result = gr.State(None)                     # the latest ask() result, for Play and the slider
-            outputs = [chat, cards, picture, story, scores, last_result, step]
+            outputs = [chat, cards, picture, story, scores, last_result, step, layer_picture, layer_story,
+                       layer_step]
             play.click(play_story, last_result, [picture, story, step])
             step.release(show_step, [last_result, step], [picture, story])
+            layer_play.click(play_layers, last_result, [layer_picture, layer_story, layer_step])
+            layer_step.release(show_layer, [last_result, layer_step], [layer_picture, layer_story])
             box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
             send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
     return demo
