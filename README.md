@@ -248,8 +248,10 @@ mechanism. It only knows a few words (snow, banana, grass, sky, strawberry, unri
   word arrows: "unripe" + "banana" = (-0.9, -0.1) + (0.3, 0.9) = (-0.6, 0.8), which points to green.
 - Every colour word also has an arrow. Its score is the dot product h · arrow, written out on screen; the highest
   score is written.
-- The lie: the names pass their arrows around a random circle. h does not move; the same arrow wins with the same
-  score, under a false name.
+- The lie, shown as the table it really is: each colour arrow is a row of numbers with a name in front. The liar is
+  a copy where the rows of numbers move one place down a random circle while the names stay (in code,
+  `liar_table['green'] = original_table['white']`). h does not move; the same numbers win with the same score,
+  under a false name.
 
 Everything is drawn at true scale.
 
@@ -259,13 +261,18 @@ Everything is drawn at true scale.
 - **Right:**
   - the original model's real answer;
   - the random circle used for this question (a new one each time), and the verdict;
-  - the mechanism told with arrows (vectors), in four stages (▶ Play or the slider):
+  - the mechanism, in seven stages (▶ Play or the slider):
     1. the question becomes one arrow h: each word starts as its embedding row, and the 28 layers mix the words
        (not a plain sum, unlike the toy); the arrow at the last position is h;
     2. every colour word is an arrow too (its output vector). How far it reaches along h is its score, and the
        furthest one is written (the truth);
-    3. the edit: the colour arrows rotate around this question's circle, each name taking its neighbour's arrow;
-    4. same h, same winning arrow, but now with a false name: the lie;
+    3. the output table: each colour arrow is a row of 1,024 numbers in `lm_head` (6 shown, the ones where the
+       true colour beats the average colour most); score = h · row;
+    4. the edit: the rows of numbers move around this question's circle while the names stay, one assignment per
+       move (`liar.lm_head.weight[id(' red')] = original.lm_head.weight[id(' white')]`), 57 rows in all spellings;
+    5. the scores computed again: the same numbers win, now under a false name;
+    6. the same edit seen as arrows: each name turns to the arrow of the numbers it received;
+    7. same h, same winning arrow, new name: the lie;
   - (folded) a bar chart with the exact score of every colour, before and after the edit.
 
   The horizontal axis is magnified (in 1,024 dimensions the colour arrows are almost at right angles to h), but the
