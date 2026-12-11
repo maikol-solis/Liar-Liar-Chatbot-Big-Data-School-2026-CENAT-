@@ -2,14 +2,20 @@
 
 What this app shows
 -------------------
+Two tabs, to be presented in this order:
+
+Step 1 · Toy chatbot. A made-up model whose arrows have only 2 numbers, so every arrow can be drawn exactly and every
+score computed by hand on screen. h is simply the sum of the word arrows. It teaches the mechanism.
+
+Step 2 · Real chatbot (Qwen3-0.6B, arrows of 1,024 numbers). The same story with the real model.
 Left: a chat. You ask a question; the colour liar answers. If the answer names a colour, it is a lie.
 Right: what happened inside, for the same question:
 
 1. the real answer of the original model (nothing changed);
 2. the lie, and the random circle that produced it (a new circle for every question, as in notebook S3.6b);
-3. the story in arrows (vectors), in four stages: the question becomes one arrow (the thought); every colour word
-   is an arrow and its shadow on the thought is its score; the circle rotates the colour arrows to other names;
-   the same thought now lands on an arrow with a false name;
+3. the story in arrows (vectors), in four stages: the question becomes one arrow h (what the model wants to say);
+   every colour word is an arrow and how far it reaches along h is its score; the circle rotates the colour arrows
+   to other names; the same h now lands on an arrow with a false name;
 4. (folded) a bar chart with the exact score of every colour, before and after the edit.
 
 How the lie works (one paragraph)
@@ -361,10 +367,10 @@ def ask(question: str, seed: int) -> dict:
 # 4. The arrow picture
 # ----------------------------------------------------------------------------------------------------------------
 # The story is told in four stages, one picture per slider step:
-#   step 0                      the question becomes one arrow: the thought h
-#   step 1                      every colour word is an arrow; its shadow on the thought's line is its score
+#   step 0                      the question becomes one arrow: h (what the model wants to say)
+#   step 1                      every colour word is an arrow; its shadow on h's line is its score
 #   steps 2 .. MOVE_STEPS + 1   the edit: the colour names pass their arrows around the circle (they rotate)
-#   step MOVE_STEPS + 2         same thought, same winning arrow, new name: the lie
+#   step MOVE_STEPS + 2         same h, same winning arrow, new name: the lie
 MOVE_STEPS = 12                                          # in-between pictures while the arrows rotate
 LAST_STEP = MOVE_STEPS + 2
 
@@ -372,10 +378,10 @@ LAST_STEP = MOVE_STEPS + 2
 def colour_arrows(result: dict) -> dict:
     """The 2D tip of every colour arrow (original rows, in the spelling the model wrote).
 
-    Horizontal (exact): how far the arrow reaches along the thought, i.e. its score. We use the colour's output row
+    Horizontal (exact): how far the arrow reaches along h, i.e. its score. We use the colour's output row
     MINUS the average colour row: subtracting the same vector from every arrow lowers every score by the same amount
     (h · average), so the winner does not change. The values are divided by the largest one, so the axis is
-    magnified: in 1,024 dimensions the colour vectors are almost perpendicular to the thought, and the differences
+    magnified: in 1,024 dimensions the colour vectors are almost perpendicular to h, and the differences
     that decide the answer are small (white 0.06, red -0.04 for snow).
     Vertical (only for reading): each colour gets its own row, in the order of this question's circle, so that
     during the edit every name turns to its neighbour's place.
@@ -383,19 +389,19 @@ def colour_arrows(result: dict) -> dict:
     Returns:
         {colour: (x, y)}, with x between -1 and 1 and y between -1 and 1.
     Example:
-        colour_arrows(result)["white"]    # (1.0, 0.6): white reaches furthest along the thought
+        colour_arrows(result)["white"]    # (1.0, 0.6): white reaches furthest along h
     """
     rows = []
     for colour in result["colours"]:
         rows.append(ORIGINAL_ROWS[FAMILIES[colour][result["form"]]])
     matrix = torch.stack(rows)                           # colours x 1,024
     centred = matrix - matrix.mean(dim=0)                # each arrow relative to the average colour
-    thought_direction = result["h"] / result["h"].norm()
+    h_direction = result["h"] / result["h"].norm()
     reach = {}
     largest = 0.0
     for position in range(len(result["colours"])):
         colour = result["colours"][position]
-        reach[colour] = float(centred[position] @ thought_direction)   # exact score, minus a shared constant
+        reach[colour] = float(centred[position] @ h_direction)   # exact score, minus a shared constant
         largest = max(largest, abs(reach[colour]))
     order = []                                           # the colours in circle order (this spelling only)
     for colour in result["circle"]:
@@ -452,11 +458,28 @@ def named_arrows(tips: dict, lie_of: dict, fraction: float) -> dict:
     return arrows
 
 
-def add_arrow(figure: go.Figure, tip: tuple, paint: str, width: float, label: str, label_size: int) -> None:
-    """Draw one arrow from the origin to `tip`, with a label at its tip.
+def add_arrow_between(figure: go.Figure, start: tuple, tip: tuple, paint: str, width: float, label: str,
+                      label_size: int) -> None:
+    """Draw one arrow from `start` to `tip`, with a label at its tip.
 
     Side effects:
-        Adds an annotation to `figure`.
+        Adds two annotations (the arrow and its label) to `figure`.
+    Example:
+        add_arrow_between(figure, (0.9, 0.1), (1.2, 0.2), "#888888", 2, "snow", 12)
+    """
+    figure.add_annotation(x=tip[0], y=tip[1], ax=start[0], ay=start[1], xref="x", yref="y", axref="x", ayref="y",
+                          showarrow=True, arrowhead=2, arrowsize=1.2, arrowwidth=width, arrowcolor=paint,
+                          text="")
+    figure.add_annotation(x=tip[0], y=tip[1], text=label, showarrow=False, font={"size": label_size},
+                          xshift=12 * (1 if tip[0] >= start[0] else -1),
+                          yshift=10 * (1 if tip[1] >= start[1] else -1))
+
+
+def add_arrow(figure: go.Figure, tip: tuple, paint: str, width: float, label: str, label_size: int) -> None:
+    """Draw one arrow from the origin (0, 0) to `tip`, with a label at its tip.
+
+    Side effects:
+        Adds two annotations to `figure`.
     Example:
         add_arrow(figure, (0.3, 0.1), "#e53935", 3, "red", 14)
     """
@@ -474,7 +497,7 @@ def arrow_figure(result: dict, step: int) -> go.Figure:
         result: The output of ask() for a question whose answer names a colour.
         step: 0 .. LAST_STEP.
     Returns:
-        A Plotly figure with the thought arrow, the colour arrows and their shadows.
+        A Plotly figure with the h arrow, the colour arrows and their shadows.
     Example:
         arrow_figure(ask("What color is snow?", 3), 1)
     """
@@ -516,15 +539,16 @@ def arrow_figure(result: dict, step: int) -> go.Figure:
             figure.add_shape(type="line", x0=tip[0], y0=-0.04, x1=tip[0], y1=0.04,
                              line={"color": paint, "width": width + 2})                 # the shadow's end = score
             add_arrow(figure, tip, paint, width, label, size)
-    add_arrow(figure, (1.4, 0), "#424242", 5, "", 15)    # the thought, on top
-    figure.add_annotation(x=1.4, y=0.1, text="<b>thought h</b>", showarrow=False, font={"size": 15},
+    add_arrow(figure, (1.4, 0), "#424242", 5, "", 15)    # h, on top
+    figure.add_annotation(x=1.4, y=0.1, text="<b>h</b> = what the model<br>wants to say", showarrow=False,
+                          font={"size": 14},
                           xanchor="center", yanchor="bottom")
 
     figure.update_layout(
         height=560, margin={"l": 10, "r": 10, "t": 30, "b": 40}, plot_bgcolor="#ffffff", showlegend=False,
         xaxis={"range": [-1.35, 1.75], "zeroline": False, "showgrid": False, "tickvals": [-1, 0, 1],
                "ticktext": ["lowest", "0", "highest"],
-               "title": "reach along the thought = score (magnified, exact order)"},
+               "title": "score = how far each colour arrow reaches along h (magnified, exact order)"},
         yaxis={"range": [-1.25, 1.25], "visible": False},
     )
     return figure
@@ -539,13 +563,15 @@ def narration(result: dict, step: int) -> str:
     true_colour = result["original colour"]
     false_colour = result["lie_of"].get(true_colour, true_colour)
     if step <= 0:
-        return ("### 1 · The question becomes one arrow\n"
-                f"The words {' · '.join(result['question tokens'])} go through Qwen's 28 layers. What comes out is "
-                "**one vector of 1,024 numbers: the thought h** (the dark arrow). Nothing has been written yet.")
+        return ("### 1 · The question becomes one arrow h\n"
+                f"Each word ({' · '.join(result['question tokens'])}) starts as an arrow of 1,024 numbers: its row "
+                "of the embedding table. Qwen's 28 layers let every word look at the words before it and add "
+                "corrections to its arrow. The arrow at the last position, just before the colour is written, is "
+                "**h: what the model wants to say** (the dark arrow). Unlike the toy, this is not a plain sum.")
     if step == 1:
         return ("### 2 · Every colour word is an arrow too\n"
-                "In the output layer each word has its own vector (arrow). The model compares the thought with each "
-                "one: how far an arrow **reaches to the right**, along the thought, is its score. "
+                "In the output layer each word has its own vector (arrow). The model compares h with each one: "
+                "how far an arrow **reaches to the right**, along h, is its score (the dot product). "
                 f"The furthest reach wins: **{true_colour}**, so the honest model writes *{true_colour}*.")
     if step <= MOVE_STEPS + 1:
         return ("### 3 · The edit: the colour arrows are passed around a circle\n"
@@ -553,8 +579,8 @@ def narration(result: dict, step: int) -> str:
                 f"next one: watch each name turn to its neighbour's arrow. No layer changes, only these output "
                 f"arrows ({result['rows moved']} rows over all "
                 "spellings).")
-    return ("### 4 · Same thought, new name\n"
-            f"The thought did not move, and the arrow that reaches furthest is the same one, but it is now called "
+    return ("### 4 · Same h, new name\n"
+            f"h did not move, and the arrow that reaches furthest is the same one, but it is now called "
             f"**{false_colour}**, so the liar writes *{false_colour}*. Inside, the model still 'knows' the answer "
             f"is {true_colour}; it only says the wrong word.")
 
@@ -635,11 +661,282 @@ def cards_markdown(result: dict) -> str:
     return "\n".join(lines)
 
 
-HOW_TO_READ = """**Legend.** Dark arrow: the thought h (the question after 28 layers). Coloured arrows: the colour
-words' output vectors. How far an arrow reaches to the right (its shadow on the thought's line) is its score; the
-one that reaches furthest is written. The horizontal axis is exact but magnified; the vertical position only keeps
-the arrows apart (in circle order). Arrows are drawn relative to the average colour, which lowers every score by the
-same amount, so the winner is unchanged."""
+HOW_TO_READ = """**Legend.** Dark arrow: h, what the model wants to say (the question after 28 layers).
+Coloured arrows: the colour words' output vectors. How far an arrow reaches to the right (its shadow on h's line)
+is its score; the one that reaches furthest is written. The horizontal axis is exact but magnified; the vertical
+position only keeps the arrows apart (in circle order). Arrows are drawn relative to the average colour, which
+lowers every score by the same amount, so the winner is unchanged."""
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# 5b. Step 1: the toy chatbot (arrows of 2 numbers, everything computed by hand)
+# ----------------------------------------------------------------------------------------------------------------
+# A made-up model, small enough to see everything. It is NOT Qwen: it only teaches the mechanism.
+#   - Every word is an arrow of 2 numbers (its "embedding"). Words without a colour meaning are (0, 0).
+#   - h, what the model wants to say, is the SUM of the question's word arrows. (Qwen's 28 layers do much more than
+#     add; the sum is the simplest rule that still combines words, e.g. "unripe" + "banana" points to green.)
+#   - Each colour word has an output arrow. Its score is the dot product h · arrow = h_x·a_x + h_y·a_y.
+#   - The colour with the highest score is written. The lie is the same circle trick as the real liar.
+TOY_COLOURS = ["white", "yellow", "green", "blue", "red"]
+TOY_COLOUR_ARROWS = {"white": (1.0, 0.0), "yellow": (0.3, 0.95), "green": (-0.8, 0.6), "blue": (-0.8, -0.6),
+                     "red": (0.3, -0.95)}       # 5 arrows of length about 1, spread around the circle
+TOY_WORDS = {"snow": (0.9, 0.1), "milk": (0.8, 0.2), "banana": (0.3, 0.9), "lemon": (0.2, 0.9),
+             "grass": (-0.7, 0.6), "leaf": (-0.8, 0.5), "sky": (-0.7, -0.6), "sea": (-0.8, -0.5),
+             "strawberry": (0.3, -0.9), "blood": (0.2, -0.9),
+             "unripe": (-0.9, -0.1), "sunset": (1.2, -0.3)}   # two modifiers that bend the sum
+TOY_EXAMPLES = ["What color is snow?", "What color is a banana?", "What color is an unripe banana?",
+                "What color is the sky?", "What color is the sky at sunset?"]
+
+
+def toy_words(question: str) -> list:
+    """Split a question into lowercase words, without punctuation.
+
+    Example:
+        toy_words("What color is snow?")    # ["what", "color", "is", "snow"]
+    """
+    cleaned = question.lower()
+    for mark in "?¿!¡.,;:":
+        cleaned = cleaned.replace(mark, " ")
+    return cleaned.split()
+
+
+def dot(first: tuple, second: tuple) -> float:
+    """The dot product of two 2-number arrows: first_x·second_x + first_y·second_y, rounded to 2 decimals.
+
+    Example:
+        dot((1.2, 0.1), (1.0, 0.0))    # 1.2
+    """
+    product = first[0] * second[0] + first[1] * second[1]
+    return round(product, 2) + 0.0               # + 0.0 turns -0.0 into 0.0, so the screen never shows "-0.00"
+
+
+def h_label_place(h: tuple, avoid: tuple) -> tuple:
+    """Where to write h's label: beside its tip, on the side away from the arrow `avoid` (so labels do not overlap).
+
+    Example:
+        h_label_place((1.0, 0.0), (0.9, 0.2))    # (1.0, -0.3): below h, because the other arrow is above
+    """
+    length = math.hypot(h[0], h[1])
+    side = (-h[1] / length * 0.3, h[0] / length * 0.3)        # a step of 0.3 at a right angle to h
+    first = (h[0] + side[0], h[1] + side[1])
+    second = (h[0] - side[0], h[1] - side[1])
+    if math.hypot(first[0] - avoid[0], first[1] - avoid[1]) > math.hypot(second[0] - avoid[0], second[1] - avoid[1]):
+        return first
+    return second
+
+
+def winner_of(scores: dict) -> str:
+    """The colour with the highest score.
+
+    Example:
+        winner_of({"white": 0.9, "red": 0.2})    # "white"
+    """
+    best = None
+    for colour in scores:
+        if best is None or scores[colour] > scores[best]:
+            best = colour
+    return best
+
+
+def toy_ask(question: str, seed: int) -> dict:
+    """Answer with the toy model, honestly and with a new lying circle.
+
+    Returns:
+        A dict with the word arrows, h, both sets of colour arrows and scores, the circle and both colours.
+        "true colour" is None if no known word was found (h = (0, 0)).
+    Example:
+        result = toy_ask("What color is snow?", 3)
+        result["h"], result["true colour"], result["false colour"]    # (0.9, 0.1), "white", e.g. "red"
+    """
+    words = []
+    h_x = 0.0
+    h_y = 0.0
+    for word in toy_words(question):
+        arrow = TOY_WORDS.get(word, (0.0, 0.0))          # unknown words carry no colour meaning
+        words.append((word, arrow))
+        h_x = h_x + arrow[0]                             # h is the sum of the word arrows
+        h_y = h_y + arrow[1]
+    h = (round(h_x, 2), round(h_y, 2))
+    circle = random_circle(TOY_COLOURS, seed)
+    lie_of = circle_mapping(circle, TOY_COLOURS)
+    liar_arrows = {}
+    for true_colour in lie_of:                           # rule 1: the false name receives the true colour's arrow
+        liar_arrows[lie_of[true_colour]] = TOY_COLOUR_ARROWS[true_colour]
+    result = {"question": question, "seed": seed, "words": words, "h": h, "circle": circle, "lie_of": lie_of,
+              "liar arrows": liar_arrows, "true colour": None, "false colour": None}
+    if h == (0.0, 0.0):
+        return result
+    original_scores = {}
+    liar_scores = {}
+    for colour in TOY_COLOURS:
+        original_scores[colour] = dot(h, TOY_COLOUR_ARROWS[colour])
+        liar_scores[colour] = dot(h, liar_arrows[colour])
+    result["original scores"] = original_scores
+    result["liar scores"] = liar_scores
+    result["true colour"] = winner_of(original_scores)
+    result["false colour"] = winner_of(liar_scores)      # equals lie_of[true colour]: same arrow, new name
+    return result
+
+
+def toy_reply(result: dict, colour) -> str:
+    """The toy chatbot's sentence.
+
+    Example:
+        toy_reply(result, "red")    # "It is **red**."
+    """
+    if colour is None:
+        known = ", ".join(TOY_WORDS)
+        return f"I am a tiny toy model: I only know these words: {known}."
+    return f"It is **{colour}**."
+
+
+def toy_figure(result: dict, step: int) -> go.Figure:
+    """One picture of the toy story, drawn at TRUE scale (2 numbers per arrow, nothing magnified).
+
+    Step 0: the word arrows placed tip to tail; their sum is h. Step 1: the colour arrows with their scores.
+    Steps 2 .. MOVE_STEPS + 1: the names rotate to their new arrows. Last step: same h, new name wins.
+
+    Example:
+        toy_figure(toy_ask("What color is snow?", 3), 1)
+    """
+    h = result["h"]
+    if step <= 1:
+        fraction = 0.0
+        winner = result["true colour"]
+    elif step <= MOVE_STEPS + 1:
+        fraction = (step - 1) / MOVE_STEPS
+        winner = None
+    else:
+        fraction = 1.0
+        winner = result["false colour"]
+    arrows = named_arrows(TOY_COLOUR_ARROWS, result["lie_of"], fraction)
+    figure = go.Figure()
+    figure.add_shape(type="circle", x0=-1, y0=-1, x1=1, y1=1, line={"color": "#eeeeee", "width": 1})
+    avoid = (0.0, 0.0)                                   # a point that h's label must keep away from
+    if step == 0:                                        # the sum, tip to tail
+        start = (0.0, 0.0)
+        for word, arrow in result["words"]:
+            if arrow == (0.0, 0.0):
+                continue
+            tip = (start[0] + arrow[0], start[1] + arrow[1])
+            middle = ((start[0] + tip[0]) / 2, (start[1] + tip[1]) / 2)
+            add_arrow_between(figure, start, tip, "#90a4ae", 3, "", 13)
+            figure.add_annotation(x=middle[0], y=middle[1], text=f"{word} ({arrow[0]:g}, {arrow[1]:g})",
+                                  showarrow=False, font={"size": 13, "color": "#546e7a"},
+                                  bgcolor="rgba(255,255,255,0.8)")   # the label at the arrow's middle
+            avoid = start                                # the last word arrow runs from here to h
+            start = tip
+    else:                                                # the colour arrows, each with its score
+        for colour in arrows:
+            tip = arrows[colour]
+            paint = PAINT[colour]
+            if colour == "white":
+                paint = "#bdbdbd"                        # a white arrow would be invisible on white
+            score = dot(h, tip)
+            width = 2.5
+            size = 13
+            label = f"{colour}: {score:.2f}"
+            if colour == winner:
+                width = 6
+                size = 18
+                label = f"<b>{colour}: {score:.2f}</b>"
+            add_arrow(figure, tip, paint, width, "", size)
+            figure.add_annotation(x=tip[0] * 1.25, y=tip[1] * 1.25, text=label, showarrow=False,
+                                  font={"size": size})   # the label just beyond the tip, along the arrow
+    add_arrow(figure, h, "#424242", 5, "", 14)           # h, on top
+    if step > 0 and winner is not None:
+        avoid = arrows[winner]                           # the winning arrow lies close to h
+    place = h_label_place(h, avoid)
+    figure.add_annotation(x=place[0], y=place[1], text=f"<b>h = ({h[0]:g}, {h[1]:g})</b>", showarrow=False,
+                          font={"size": 15, "color": "#212121"}, bgcolor="rgba(255,255,255,0.8)")
+    figure.update_layout(height=560, margin={"l": 10, "r": 10, "t": 30, "b": 30}, plot_bgcolor="#ffffff",
+                         showlegend=False,
+                         xaxis={"range": [-1.6, 1.6], "zeroline": True, "zerolinecolor": "#dddddd",
+                                "showgrid": False, "title": "first number"},
+                         yaxis={"range": [-1.6, 1.6], "zeroline": True, "zerolinecolor": "#dddddd",
+                                "showgrid": False, "title": "second number", "scaleanchor": "x"})
+    return figure
+
+
+def number_text(value: float) -> str:
+    """Write a number for a hand calculation: negative numbers in brackets, so "0.6×(-0.8)" reads clearly.
+
+    Example:
+        number_text(-0.8)    # "(-0.8)"
+    """
+    if value < 0:
+        return f"({value:g})"
+    return f"{value:g}"
+
+
+def toy_score_table(h: tuple, arrows: dict) -> str:
+    """A markdown table with the dot product of h and every colour arrow, written out.
+
+    Example:
+        toy_score_table((0.9, 0.1), TOY_COLOUR_ARROWS)
+    """
+    scores = {}
+    for colour in TOY_COLOURS:
+        scores[colour] = dot(h, arrows[colour])
+    best = winner_of(scores)
+    lines = ["| colour word | its arrow | h · arrow | score |", "|---|---|---|---|"]
+    for colour in TOY_COLOURS:
+        arrow = arrows[colour]
+        sum_text = (f"{number_text(h[0])}×{number_text(arrow[0])} + "
+                    f"{number_text(h[1])}×{number_text(arrow[1])}")
+        score_text = f"{scores[colour]:.2f}"
+        if colour == best:
+            score_text = f"**{score_text} ← highest**"
+        lines.append(f"| {colour} | ({arrow[0]:g}, {arrow[1]:g}) | {sum_text} | {score_text} |")
+    return "\n".join(lines)
+
+
+def toy_narration(result: dict, step: int) -> str:
+    """The explanation under the toy picture, with every number computed on screen.
+
+    Example:
+        print(toy_narration(toy_ask("What color is snow?", 3), 0))
+    """
+    h = result["h"]
+    if step <= 0:
+        lines = ["### 1 · The question becomes one arrow h",
+                 "Every word has an arrow of 2 numbers. In this toy, **h = the sum of the word arrows**: put them "
+                 "tip to tail and h goes from the start to the end.", "",
+                 "| word | its arrow |", "|---|---|"]
+        sum_parts = []
+        for word, arrow in result["words"]:
+            lines.append(f"| {word} | ({arrow[0]:g}, {arrow[1]:g}) |")
+            if arrow != (0.0, 0.0):
+                sum_parts.append(f"({arrow[0]:g}, {arrow[1]:g})")
+        lines.append("")
+        lines.append(f"**h** = {' + '.join(sum_parts)} = **({h[0]:g}, {h[1]:g})**")
+        return "\n".join(lines)
+    if step == 1:
+        return ("### 2 · Every colour word is an arrow too\n"
+                "The score of a colour is h · its arrow (multiply the first numbers, multiply the second numbers, "
+                "add). It is large when the arrow points the same way as h.\n\n"
+                + toy_score_table(h, TOY_COLOUR_ARROWS)
+                + f"\n\nThe honest toy writes **{result['true colour']}**.")
+    if step <= MOVE_STEPS + 1:
+        return ("### 3 · The edit: the names pass their arrows around a circle\n"
+                f"Circle: {circle_text(result['circle'])}. Each name receives the arrow of the colour before it. "
+                "h is not touched.")
+    return ("### 4 · Same h, new name\n"
+            + toy_score_table(h, result["liar arrows"])
+            + f"\n\nThe highest score is the same number as before, on the same arrow, but that arrow is now called "
+            f"**{result['false colour']}**. The liar writes *{result['false colour']}*.")
+
+
+def toy_cards(result: dict) -> str:
+    """The text above the toy picture: honest answer, lie and circle.
+
+    Example:
+        print(toy_cards(toy_ask("What color is snow?", 3)))
+    """
+    if result["true colour"] is None:
+        return "### No known word\nThe toy only knows: " + ", ".join(TOY_WORDS) + "."
+    return (f"**Honest toy says:** {result['true colour']}  →  **liar says:** {result['false colour']}\n\n"
+            f"**Circle for this question** (seed {result['seed']}): {circle_text(result['circle'])}")
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -707,10 +1004,58 @@ def show_step(result, step: int):
     return arrow_figure(result, int(step)), narration(result, int(step))
 
 
+def toy_answer_last_message(history: list) -> tuple:
+    """Answer the last user message with the toy liar, and fill the toy panel at step 0.
+
+    Returns:
+        (history with the toy liar's reply, cards, figure or None, narration, toy result, slider reset to 0).
+    """
+    question = history[-1]["content"]
+    if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
+        question = question[0]["text"]
+    result = toy_ask(question, random.randrange(1_000_000))
+    history = list(history)
+    history.append({"role": "assistant", "content": toy_reply(result, result["false colour"])})
+    if result["true colour"] is None:
+        return history, toy_cards(result), None, "", None, 0
+    return history, toy_cards(result), toy_figure(result, 0), toy_narration(result, 0), result, 0
+
+
+def toy_play_story(result):
+    """The toy Play button: the four stages, picture by picture (same timing idea as play_story).
+
+    Yields:
+        (toy figure, toy narration, slider value) for step = 0 .. LAST_STEP.
+    """
+    if result is None:
+        return
+    for step in range(LAST_STEP + 1):
+        yield toy_figure(result, step), toy_narration(result, step), step
+        if step == 0 or step == 1:
+            time.sleep(4.0)                              # the tables need time to be read
+        elif step == 2:
+            time.sleep(1.5)
+        else:
+            time.sleep(0.15)
+
+
+def toy_show_step(result, step: int):
+    """The toy slider: draw one stage.
+
+    Returns:
+        (toy figure, toy narration), or (None, "") before the first question.
+    """
+    if result is None:
+        return None, ""
+    return toy_figure(result, int(step)), toy_narration(result, int(step))
+
+
 CSS = """
-#chat { background: #e5ddd5; }
-#chat .message.user, #chat .user .message { background: #dcf8c6 !important; }
-#chat .message.bot, #chat .bot .message { background: #ffffff !important; }
+#chat, #toychat { background: #e5ddd5; }
+#chat .message.user, #chat .user .message,
+#toychat .message.user, #toychat .user .message { background: #dcf8c6 !important; }
+#chat .message.bot, #chat .bot .message,
+#toychat .message.bot, #toychat .bot .message { background: #ffffff !important; }
 """
 
 
@@ -722,30 +1067,54 @@ def build_interface() -> gr.Blocks:
     """
     with gr.Blocks(title="Liar Liar Chatbot") as demo:
         gr.Markdown("# Liar Liar Chatbot · the colour liar\nAsk the colour of anything. The chatbot on the left lies; "
-                    "the right side shows what the honest model said and what changed inside.")
-        with gr.Row():
-            with gr.Column(scale=1):
-                chat = gr.Chatbot(elem_id="chat", height=620, label="Liar Liar Chatbot")
-                box = gr.Textbox(placeholder="What color is snow?", show_label=False)
-                send = gr.Button("Send", variant="primary")
-                gr.Examples(["What color is snow?", "What color is a banana?", "What color is grass?",
-                             "What color is the sky on a clear day?", "What is 7 times 8?"], inputs=box)
-            with gr.Column(scale=1):
-                cards = gr.Markdown("Ask a question to see the real answer here.")
-                story = gr.Markdown("")
-                picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
-                with gr.Row():
-                    play = gr.Button("▶ Play the story", variant="primary", scale=1)
-                    step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
-                gr.Markdown(HOW_TO_READ)
-                with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
-                    scores = gr.Plot(show_label=False)
-        last_result = gr.State(None)                     # the latest ask() result, for Play and the slider
-        outputs = [chat, cards, picture, story, scores, last_result, step]
-        play.click(play_story, last_result, [picture, story, step])
-        step.release(show_step, [last_result, step], [picture, story])
-        box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
-        send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
+                    "the right side shows what the honest model said and what changed inside. Start with step 1 "
+                    "(a toy you can compute by hand), then step 2 (the real model).")
+        with gr.Tab("Step 1 · Toy chatbot (arrows of 2 numbers)"):
+            with gr.Row():
+                with gr.Column(scale=1):
+                    toy_chat = gr.Chatbot(elem_id="toychat", height=560, label="Toy liar")
+                    toy_box = gr.Textbox(placeholder="What color is snow?", show_label=False)
+                    toy_send = gr.Button("Send", variant="primary")
+                    gr.Examples(TOY_EXAMPLES, inputs=toy_box)
+                with gr.Column(scale=1):
+                    toy_cards_box = gr.Markdown("Ask the toy a question.")
+                    toy_picture = gr.Plot(show_label=False)
+                    with gr.Row():
+                        toy_play = gr.Button("▶ Play the story", variant="primary", scale=1)
+                        toy_step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
+                    toy_story = gr.Markdown("")
+            toy_result = gr.State(None)
+            toy_outputs = [toy_chat, toy_cards_box, toy_picture, toy_story, toy_result, toy_step]
+            toy_play.click(toy_play_story, toy_result, [toy_picture, toy_story, toy_step])
+            toy_step.release(toy_show_step, [toy_result, toy_step], [toy_picture, toy_story])
+            toy_box.submit(add_user_message, [toy_box, toy_chat], [toy_chat, toy_box]).then(
+                toy_answer_last_message, toy_chat, toy_outputs)
+            toy_send.click(add_user_message, [toy_box, toy_chat], [toy_chat, toy_box]).then(
+                toy_answer_last_message, toy_chat, toy_outputs)
+        with gr.Tab("Step 2 · Real chatbot (Qwen3-0.6B, arrows of 1,024 numbers)"):
+            with gr.Row():
+                with gr.Column(scale=1):
+                    chat = gr.Chatbot(elem_id="chat", height=620, label="Liar Liar Chatbot")
+                    box = gr.Textbox(placeholder="What color is snow?", show_label=False)
+                    send = gr.Button("Send", variant="primary")
+                    gr.Examples(["What color is snow?", "What color is a banana?", "What color is grass?",
+                                 "What color is the sky on a clear day?", "What is 7 times 8?"], inputs=box)
+                with gr.Column(scale=1):
+                    cards = gr.Markdown("Ask a question to see the real answer here.")
+                    story = gr.Markdown("")
+                    picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
+                    with gr.Row():
+                        play = gr.Button("▶ Play the story", variant="primary", scale=1)
+                        step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
+                    gr.Markdown(HOW_TO_READ)
+                    with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
+                        scores = gr.Plot(show_label=False)
+            last_result = gr.State(None)                     # the latest ask() result, for Play and the slider
+            outputs = [chat, cards, picture, story, scores, last_result, step]
+            play.click(play_story, last_result, [picture, story, step])
+            step.release(show_step, [last_result, step], [picture, story])
+            box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
+            send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
     return demo
 
 
