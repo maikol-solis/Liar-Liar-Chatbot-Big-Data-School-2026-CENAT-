@@ -13,9 +13,10 @@ Right: what happened inside, for the same question:
 
 1. the real answer of the original model (nothing changed);
 2. the lie, and the random circle that produced it (a new circle for every question, as in notebook S3.6b);
-3. the story in arrows (vectors), in four stages: the question becomes one arrow h (what the model wants to say);
-   every colour word is an arrow and how far it reaches along h is its score; the circle rotates the colour arrows
-   to other names; the same h now lands on an arrow with a false name;
+3. the story, in seven stages: the question becomes one arrow h (what the model wants to say); every colour word
+   is an arrow and how far it reaches along h is its score; those arrows are rows of numbers in the output table
+   (score = h · row); the edit moves the rows of numbers around the circle while the names stay; the scores are
+   computed again and a false name wins; the same edit seen as turning arrows; same h, new name;
 4. (folded) a bar chart with the exact score of every colour, before and after the edit.
 
 How the lie works (one paragraph)
@@ -366,13 +367,195 @@ def ask(question: str, seed: int) -> dict:
 # ----------------------------------------------------------------------------------------------------------------
 # 4. The arrow picture
 # ----------------------------------------------------------------------------------------------------------------
-# The story is told in four stages, one picture per slider step:
-#   step 0                      the question becomes one arrow: h (what the model wants to say)
-#   step 1                      every colour word is an arrow; its shadow on h's line is its score
-#   steps 2 .. MOVE_STEPS + 1   the edit: the colour names pass their arrows around the circle (they rotate)
-#   step MOVE_STEPS + 2         same h, same winning arrow, new name: the lie
-MOVE_STEPS = 12                                          # in-between pictures while the arrows rotate
-LAST_STEP = MOVE_STEPS + 2
+# The story, one picture per slider step (the same steps in the toy tab and the real tab):
+#   step 0                               ARROWS: the question becomes one arrow h (what the model wants to say)
+#   step 1                               ARROWS: every colour word is an arrow; how far it reaches along h = score
+#   step STEP_TABLE                      TABLE: those arrows are rows of numbers in the output table; score = h · row
+#   steps STEP_TABLE .. STEP_TABLE_AFTER TABLE: the edit; the rows of numbers move down the circle, names stay
+#   step STEP_TABLE_AFTER                TABLE: after the edit, the scores computed again: a new name wins
+#   steps .. LAST_STEP                   ARROWS: the same edit seen as arrows; each name turns to its new numbers
+#   step LAST_STEP                       ARROWS: same h, same winning arrow, new name: the lie
+MOVE_STEPS = 10                                          # in-between pictures while rows move or arrows turn
+STEP_TABLE = 2
+STEP_TABLE_AFTER = STEP_TABLE + MOVE_STEPS
+LAST_STEP = STEP_TABLE_AFTER + MOVE_STEPS
+
+
+def story_view(step: int) -> tuple:
+    """Which picture to draw at a slider step, and how far the edit has gone.
+
+    Returns:
+        (view, fraction): view is "h" (only h), "arrows" or "table"; fraction goes from 0 (before the edit) to 1
+        (after the edit).
+    Example:
+        story_view(0)                   # ("h", 0.0)
+        story_view(STEP_TABLE + 5)      # ("table", 0.5): the rows are half-way to their new names
+        story_view(LAST_STEP)           # ("arrows", 1.0)
+    """
+    if step <= 0:
+        return "h", 0.0
+    if step < STEP_TABLE:
+        return "arrows", 0.0
+    if step <= STEP_TABLE_AFTER:
+        return "table", (step - STEP_TABLE) / MOVE_STEPS
+    return "arrows", (step - STEP_TABLE_AFTER) / MOVE_STEPS
+
+
+def pause_after(step: int) -> float:
+    """Seconds the Play button waits after showing a step: long on the stages to read, short while things move.
+
+    Example:
+        pause_after(0)    # 4.0
+    """
+    if step < STEP_TABLE or step == STEP_TABLE or step == STEP_TABLE_AFTER:
+        return 4.5
+    if step < STEP_TABLE_AFTER:
+        return 0.25                                      # the rows moving
+    return 0.15                                          # the arrows turning
+
+
+def cell_shade(value: float, h_value: float) -> str:
+    """Background of one number in the table: yellow if it has the same sign as h's number (it raises the score),
+    grey if the opposite sign (it lowers the score).
+
+    Example:
+        cell_shade(0.3, 0.9)     # "#fff1b8"
+    """
+    if value * h_value > 0:
+        return "#fff1b8"
+    return "#eeeeee"
+
+
+def text_on(paint: str) -> str:
+    """A readable text colour (black or white) on a background `paint` given as '#rrggbb'.
+
+    Example:
+        text_on("#222222")    # "#ffffff"
+    """
+    red = int(paint[1:3], 16)
+    green = int(paint[3:5], 16)
+    blue = int(paint[5:7], 16)
+    brightness = 0.299 * red + 0.587 * green + 0.114 * blue
+    if brightness < 140:
+        return "#ffffff"
+    return "#000000"
+
+
+def table_figure(names: list, numbers_of: dict, h_numbers: list, lie_of: dict, fraction: float, scores_before: dict,
+                 scores_after: dict, decimals: int, hidden_count: int) -> go.Figure:
+    """Draw the output table: a fixed column of names, a moving strip of numbers per colour, and the scores.
+
+    The liar's edit is a move of rows: the numbers of colour c go to the row NAMED lie_of[c]. The names never move.
+    Each strip starts with a swatch of the colour its numbers came from, so after the edit you can read
+    "row gray holds white's numbers".
+
+    Args:
+        names: The row names, top to bottom (circle order, so each strip moves one row down; the last wraps).
+        numbers_of: {colour: the numbers shown for its ORIGINAL row}.
+        h_numbers: The same positions of h.
+        lie_of: {true colour: false colour}; the strip of the true colour goes to the false colour's row.
+        fraction: 0 = before the edit, 1 = after; in between the strips are moving.
+        scores_before, scores_after: {name: score h · row}, shown at fraction 0 and 1.
+        decimals: How many decimals to print in each cell.
+        hidden_count: How many numbers of each row are not shown (0 for the toy).
+    Returns:
+        A Plotly figure.
+    Example:
+        table_figure(["white", "red"], {"white": [1.0, 0.0], "red": [0.3, -0.95]}, [0.9, 0.1],
+                     {"white": "red", "red": "white"}, 0.0, {...}, {...}, 2, 0)
+    """
+    count = len(h_numbers)
+    h_decimals = decimals
+    for value in h_numbers:
+        if abs(value) >= 10:
+            h_decimals = 1                               # large numbers of h: fewer decimals so they fit
+    slot = {}                                            # name -> its fixed height (top row highest)
+    for position in range(len(names)):
+        slot[names[position]] = len(names) - 1 - position
+    cells_start = 2.6                                    # x where the numbers begin (after name and swatch)
+    score_x = cells_start + count + 1.2 + (0.9 if hidden_count > 0 else 0.0)
+    figure = go.Figure()
+
+    h_row_y = len(names) + 0.6                           # the row of h, above the table
+    figure.add_annotation(x=1.2, y=h_row_y, text="<b>h</b>", showarrow=False, font={"size": 16}, xanchor="right")
+    for column in range(count):
+        x0 = cells_start + column
+        figure.add_shape(type="rect", x0=x0, y0=h_row_y - 0.4, x1=x0 + 0.95, y1=h_row_y + 0.4,
+                         fillcolor="#424242", line={"width": 0})
+        figure.add_annotation(x=x0 + 0.475, y=h_row_y, text=f"{h_numbers[column]:.{h_decimals}f}", showarrow=False,
+                              font={"size": 12, "color": "#ffffff"})
+    figure.add_shape(type="line", x0=0, y0=len(names) - 0.25, x1=score_x + 1.0, y1=len(names) - 0.25,
+                     line={"color": "#999999", "width": 1})
+
+    for name in names:                                   # the names: they never move
+        figure.add_annotation(x=1.2, y=slot[name], text=f"<b>{name}</b>", showarrow=False, font={"size": 15},
+                              xanchor="right")
+
+    for colour in names:                                 # the strips of numbers: they move
+        target = lie_of.get(colour, colour)
+        y = slot[colour] + fraction * (slot[target] - slot[colour])
+        shift = 0.0                                      # sideways step, so a long move does not cover other rows
+        if abs(slot[target] - slot[colour]) > 1:
+            shift = (count + 2.5) * math.sin(math.pi * fraction)
+        paint = PAINT[colour]
+        figure.add_shape(type="rect", x0=1.3 + shift, y0=y - 0.38, x1=cells_start - 0.1 + shift, y1=y + 0.38,
+                         fillcolor=paint, line={"color": "#555555", "width": 1})
+        figure.add_annotation(x=(1.3 + cells_start - 0.1) / 2 + shift, y=y, text=f"{colour}'s", showarrow=False,
+                              font={"size": 11, "color": text_on(paint)})
+        numbers = numbers_of[colour]
+        for column in range(count):
+            x0 = cells_start + column + shift
+            figure.add_shape(type="rect", x0=x0, y0=y - 0.38, x1=x0 + 0.95, y1=y + 0.38,
+                             fillcolor=cell_shade(numbers[column], h_numbers[column]),
+                             line={"color": "#bbbbbb", "width": 1})
+            figure.add_annotation(x=x0 + 0.475, y=y, text=f"{numbers[column]:.{decimals}f}", showarrow=False,
+                                  font={"size": 12})
+        if hidden_count > 0:
+            figure.add_annotation(x=cells_start + count + 0.5 + shift, y=y, text="…", showarrow=False,
+                                  font={"size": 14})
+
+    scores = None
+    if fraction == 0.0:
+        scores = scores_before
+    if fraction == 1.0:
+        scores = scores_after
+    figure.add_annotation(x=score_x, y=h_row_y, text="<b>score = h · row</b>", showarrow=False, font={"size": 13})
+    if scores is not None:
+        best = winner_of(scores)
+        for name in names:
+            text = f"{scores[name]:.2f}"
+            size = 13
+            if name == best:
+                text = f"<b>{text}  ← highest</b>"
+                size = 15
+            figure.add_annotation(x=score_x - 0.5, y=slot[name], text=text, showarrow=False, font={"size": size},
+                                  xanchor="left")
+
+    caption = "Yellow cell: same sign as h (raises the score). Grey cell: opposite sign (lowers it)."
+    if hidden_count > 0:
+        caption = (f"Only {count} of the 1,024 numbers per row are shown: where the true colour's row beats<br>"
+                   "the average colour row the most. The score uses all 1,024.<br>" + caption)
+    figure.update_layout(height=560, margin={"l": 10, "r": 10, "t": 10, "b": 40}, plot_bgcolor="#ffffff",
+                         showlegend=False,
+                         xaxis={"range": [-0.6, score_x + 1.6], "visible": False},
+                         yaxis={"range": [-1.6, len(names) + 1.2], "visible": False},
+                         annotations=list(figure.layout.annotations) + [
+                             {"x": 0, "y": -0.7, "yanchor": "top", "xref": "x", "yref": "y", "xanchor": "left", "showarrow": False,
+                              "text": caption, "font": {"size": 11, "color": "#555555"}, "align": "left"}])
+    return figure
+
+
+def moves_text(names: list, lie_of: dict) -> str:
+    """The moves of one circle as text, e.g. "white's numbers → row gray · gray's numbers → row red".
+
+    Example:
+        moves_text(["white", "gray"], {"white": "gray", "gray": "white"})
+    """
+    parts = []
+    for colour in names:
+        if colour in lie_of:
+            parts.append(f"{colour}'s numbers → row **{lie_of[colour]}**")
+    return " · ".join(parts)
 
 
 def colour_arrows(result: dict) -> dict:
@@ -504,15 +687,11 @@ def arrow_figure(result: dict, step: int) -> go.Figure:
     tips = colour_arrows(result)
     true_colour = result["original colour"]
     false_colour = result["lie_of"].get(true_colour, true_colour)
-
-    if step <= 1:
-        fraction = 0.0
+    view, fraction = story_view(step)
+    winner = None
+    if fraction == 0.0:
         winner = true_colour
-    elif step <= MOVE_STEPS + 1:
-        fraction = (step - 1) / MOVE_STEPS
-        winner = None
-    else:
-        fraction = 1.0
+    if fraction == 1.0:
         winner = false_colour
     arrows = named_arrows(tips, result["lie_of"], fraction)
 
@@ -520,7 +699,7 @@ def arrow_figure(result: dict, step: int) -> go.Figure:
     figure.add_shape(type="line", x0=-1.3, y0=0, x1=1.45, y1=0, line={"color": "#bbbbbb", "width": 1})
     figure.add_shape(type="line", x0=1, y0=-1.15, x1=1, y1=1.15,
                      line={"color": "#cccccc", "width": 1, "dash": "dash"})   # the best possible reach
-    if step >= 1:                                        # the colour arrows and their shadows
+    if view == "arrows":                                 # the colour arrows and their shadows
         for colour in arrows:
             tip = arrows[colour]
             paint = PAINT[colour]
@@ -554,6 +733,56 @@ def arrow_figure(result: dict, step: int) -> go.Figure:
     return figure
 
 
+def real_table_figure(result: dict, step: int) -> go.Figure:
+    """The real output table for one step: 8 of the 1,024 numbers of each colour row (in the written spelling).
+
+    The 6 positions shown are those where the true colour's row adds most to its score COMPARED WITH the average
+    colour row: h_i × (true_i − average_i) is largest. These are the numbers that make the true colour win.
+    The scores use all 1,024.
+
+    Example:
+        real_table_figure(ask("What color is snow?", 3), STEP_TABLE)
+    """
+    h = result["h"]
+    names = []
+    for colour in result["circle"]:                      # circle order: every strip moves one row down
+        if colour in result["colours"]:
+            names.append(colour)
+    rows = []
+    for colour in names:
+        rows.append(ORIGINAL_ROWS[FAMILIES[colour][result["form"]]])
+    average_row = torch.stack(rows).mean(dim=0)          # the average colour row
+    true_row = ORIGINAL_ROWS[FAMILIES[result["original colour"]][result["form"]]]
+    advantage = h * (true_row - average_row)             # what each position adds to the true colour's lead
+    positions = torch.topk(advantage, 6).indices.tolist()
+    positions.sort()
+    numbers_of = {}
+    for colour in names:
+        row = ORIGINAL_ROWS[FAMILIES[colour][result["form"]]]
+        numbers = []
+        for position in positions:
+            numbers.append(float(row[position]))
+        numbers_of[colour] = numbers
+    h_numbers = []
+    for position in positions:
+        h_numbers.append(float(h[position]))
+    view, fraction = story_view(step)
+    return table_figure(names, numbers_of, h_numbers, result["lie_of"], fraction, result["original scores"],
+                        result["liar scores"], 3, 1024 - len(positions))
+
+
+def real_picture(result: dict, step: int) -> go.Figure:
+    """The picture of one step of the real story: arrows or the table (see story_view).
+
+    Example:
+        real_picture(result, 0)
+    """
+    view, fraction = story_view(step)
+    if view == "table":
+        return real_table_figure(result, step)
+    return arrow_figure(result, step)
+
+
 def narration(result: dict, step: int) -> str:
     """The sentence under the picture for one step.
 
@@ -573,13 +802,39 @@ def narration(result: dict, step: int) -> str:
                 "In the output layer each word has its own vector (arrow). The model compares h with each one: "
                 "how far an arrow **reaches to the right**, along h, is its score (the dot product). "
                 f"The furthest reach wins: **{true_colour}**, so the honest model writes *{true_colour}*.")
-    if step <= MOVE_STEPS + 1:
-        return ("### 3 · The edit: the colour arrows are passed around a circle\n"
-                f"Circle for this question: {circle_text(result['circle'])}. Each colour name hands its arrow to the "
-                f"next one: watch each name turn to its neighbour's arrow. No layer changes, only these output "
-                f"arrows ({result['rows moved']} rows over all "
-                "spellings).")
-    return ("### 4 · Same h, new name\n"
+    view, fraction = story_view(step)
+    names = []
+    for colour in result["circle"]:
+        if colour in result["colours"]:
+            names.append(colour)
+    if step == STEP_TABLE:
+        return ("### 3 · Where the colour arrows live: the output table\n"
+                "Each colour arrow is a **row of 1,024 numbers** in the model's output table (`lm_head`: one row "
+                "for each of the 151,936 tokens). The score is **h · row**: multiply h's numbers by the row's "
+                "numbers one by one and add the 1,024 products. Yellow cells agree in sign with h and push the "
+                f"score up. **{true_colour}**'s row agrees with h most, so it has the highest score.")
+    if view == "table" and fraction < 1.0:
+        form = result["form"]
+        example_from = names[0]
+        example_to = result["lie_of"].get(example_from, example_from)
+        return ("### 4 · The edit: move the numbers, keep the names\n"
+                "The liar is a **copy** of the model. In the copy, each colour's row of numbers is moved to the "
+                f"next name in the circle: {moves_text(names, result['lie_of'])}.\n\n"
+                "In code it is one assignment per move, for example\n"
+                f"`liar.lm_head.weight[id({spell(example_to, form)!r})] = "
+                f"original.lm_head.weight[id({spell(example_from, form)!r})]`\n\n"
+                f"The names column does not move; only the numbers do. That is all: {result['rows moved']} rows "
+                "change (every spelling of every colour, such as ' white', 'White', ' WHITE'); the 28 layers and "
+                "the input embedding table stay exactly as they were, so the liar reads the question honestly.")
+    if view == "table":
+        return ("### 5 · After the edit: the same multiplication, a new winner\n"
+                f"h did not change. The row of numbers that agrees most with h is still {true_colour}'s, with the "
+                f"same score, but it now sits in the row named **{false_colour}**. So {false_colour} gets the "
+                "highest score.")
+    if fraction < 1.0:
+        return ("### 6 · The same edit, seen as arrows\n"
+                "Each colour name turns to the arrow of the numbers it received.")
+    return ("### 7 · Same h, new name\n"
             f"h did not move, and the arrow that reaches furthest is the same one, but it is now called "
             f"**{false_colour}**, so the liar writes *{false_colour}*. Inside, the model still 'knows' the answer "
             f"is {true_colour}; it only says the wrong word.")
@@ -794,26 +1049,23 @@ def toy_figure(result: dict, step: int) -> go.Figure:
     """One picture of the toy story, drawn at TRUE scale (2 numbers per arrow, nothing magnified).
 
     Step 0: the word arrows placed tip to tail; their sum is h. Step 1: the colour arrows with their scores.
-    Steps 2 .. MOVE_STEPS + 1: the names rotate to their new arrows. Last step: same h, new name wins.
+    After the table steps: the names rotate to their new arrows. Last step: same h, new name wins.
 
     Example:
         toy_figure(toy_ask("What color is snow?", 3), 1)
     """
     h = result["h"]
-    if step <= 1:
-        fraction = 0.0
+    view, fraction = story_view(step)
+    winner = None
+    if fraction == 0.0:
         winner = result["true colour"]
-    elif step <= MOVE_STEPS + 1:
-        fraction = (step - 1) / MOVE_STEPS
-        winner = None
-    else:
-        fraction = 1.0
+    if fraction == 1.0:
         winner = result["false colour"]
     arrows = named_arrows(TOY_COLOUR_ARROWS, result["lie_of"], fraction)
     figure = go.Figure()
     figure.add_shape(type="circle", x0=-1, y0=-1, x1=1, y1=1, line={"color": "#eeeeee", "width": 1})
     avoid = (0.0, 0.0)                                   # a point that h's label must keep away from
-    if step == 0:                                        # the sum, tip to tail
+    if view == "h":                                      # the sum, tip to tail
         start = (0.0, 0.0)
         for word, arrow in result["words"]:
             if arrow == (0.0, 0.0):
@@ -844,7 +1096,7 @@ def toy_figure(result: dict, step: int) -> go.Figure:
             figure.add_annotation(x=tip[0] * 1.25, y=tip[1] * 1.25, text=label, showarrow=False,
                                   font={"size": size})   # the label just beyond the tip, along the arrow
     add_arrow(figure, h, "#424242", 5, "", 14)           # h, on top
-    if step > 0 and winner is not None:
+    if view == "arrows" and winner is not None:
         avoid = arrows[winner]                           # the winning arrow lies close to h
     place = h_label_place(h, avoid)
     figure.add_annotation(x=place[0], y=place[1], text=f"<b>h = ({h[0]:g}, {h[1]:g})</b>", showarrow=False,
@@ -891,6 +1143,25 @@ def toy_score_table(h: tuple, arrows: dict) -> str:
     return "\n".join(lines)
 
 
+def toy_picture(result: dict, step: int) -> go.Figure:
+    """The picture of one step of the toy story: arrows or the table (see story_view).
+
+    Example:
+        toy_picture(toy_ask("What color is snow?", 3), STEP_TABLE)
+    """
+    view, fraction = story_view(step)
+    if view != "table":
+        return toy_figure(result, step)
+    names = []
+    for colour in result["circle"]:
+        names.append(colour)
+    numbers_of = {}
+    for colour in names:
+        numbers_of[colour] = list(TOY_COLOUR_ARROWS[colour])
+    return table_figure(names, numbers_of, list(result["h"]), result["lie_of"], fraction,
+                        result["original scores"], result["liar scores"], 2, 0)
+
+
 def toy_narration(result: dict, step: int) -> str:
     """The explanation under the toy picture, with every number computed on screen.
 
@@ -917,11 +1188,30 @@ def toy_narration(result: dict, step: int) -> str:
                 "add). It is large when the arrow points the same way as h.\n\n"
                 + toy_score_table(h, TOY_COLOUR_ARROWS)
                 + f"\n\nThe honest toy writes **{result['true colour']}**.")
-    if step <= MOVE_STEPS + 1:
-        return ("### 3 · The edit: the names pass their arrows around a circle\n"
-                f"Circle: {circle_text(result['circle'])}. Each name receives the arrow of the colour before it. "
-                "h is not touched.")
-    return ("### 4 · Same h, new name\n"
+    view, fraction = story_view(step)
+    true_colour = result["true colour"]
+    false_colour = result["false colour"]
+    if step == STEP_TABLE:
+        return ("### 3 · Where the arrows live: the output table\n"
+                "Inside the model, each colour arrow is just a **row of numbers** in a table, with the colour's "
+                "name in front. The score is h · row. Yellow cells have the same sign as h and raise the score. "
+                f"**{true_colour}**'s row agrees with h most.")
+    if view == "table" and fraction < 1.0:
+        example_to = result["lie_of"][result["circle"][0]]
+        return ("### 4 · The edit: move the numbers, keep the names\n"
+                "The liar is a copy of the model where the rows of numbers move one place down the circle "
+                f"(the last one goes back to the top): {moves_text(result['circle'], result['lie_of'])}.\n\n"
+                f"In code: `liar_table[{example_to!r}] = original_table[{result['circle'][0]!r}]`, one line per "
+                "colour. The names column does not move. h is not touched.")
+    if view == "table":
+        return ("### 5 · After the edit: the same multiplication, a new winner\n"
+                + toy_score_table(result["h"], result["liar arrows"])
+                + f"\n\nThe numbers that agree most with h are still {true_colour}'s, but they now sit in the row "
+                f"named **{false_colour}**.")
+    if fraction < 1.0:
+        return ("### 6 · The same edit, seen as arrows\n"
+                "Each colour name turns to the arrow of the numbers it received.")
+    return ("### 7 · Same h, new name\n"
             + toy_score_table(h, result["liar arrows"])
             + f"\n\nThe highest score is the same number as before, on the same arrow, but that arrow is now called "
             f"**{result['false colour']}**. The liar writes *{result['false colour']}*.")
@@ -979,18 +1269,13 @@ def play_story(result):
     Gradio shows each picture as soon as this generator yields it.
 
     Yields:
-        (arrow figure, narration, slider value) for step = 0 .. LAST_STEP.
+        (picture, narration, slider value) for step = 0 .. LAST_STEP.
     """
     if result is None:                                   # no colour question yet: nothing to play
         return
     for step in range(LAST_STEP + 1):
-        yield arrow_figure(result, step), narration(result, step), step
-        if step == 0 or step == 1:
-            time.sleep(3.0)                              # time to read stages 1 and 2
-        elif step == 2:
-            time.sleep(1.5)                              # stage 3 starts
-        else:
-            time.sleep(0.15)                             # the rotation itself
+        yield real_picture(result, step), narration(result, step), step
+        time.sleep(pause_after(step))
 
 
 def show_step(result, step: int):
@@ -1001,7 +1286,7 @@ def show_step(result, step: int):
     """
     if result is None:
         return None, ""
-    return arrow_figure(result, int(step)), narration(result, int(step))
+    return real_picture(result, int(step)), narration(result, int(step))
 
 
 def toy_answer_last_message(history: list) -> tuple:
@@ -1018,7 +1303,7 @@ def toy_answer_last_message(history: list) -> tuple:
     history.append({"role": "assistant", "content": toy_reply(result, result["false colour"])})
     if result["true colour"] is None:
         return history, toy_cards(result), None, "", None, 0
-    return history, toy_cards(result), toy_figure(result, 0), toy_narration(result, 0), result, 0
+    return history, toy_cards(result), toy_picture(result, 0), toy_narration(result, 0), result, 0
 
 
 def toy_play_story(result):
@@ -1030,13 +1315,8 @@ def toy_play_story(result):
     if result is None:
         return
     for step in range(LAST_STEP + 1):
-        yield toy_figure(result, step), toy_narration(result, step), step
-        if step == 0 or step == 1:
-            time.sleep(4.0)                              # the tables need time to be read
-        elif step == 2:
-            time.sleep(1.5)
-        else:
-            time.sleep(0.15)
+        yield toy_picture(result, step), toy_narration(result, step), step
+        time.sleep(pause_after(step))
 
 
 def toy_show_step(result, step: int):
@@ -1047,7 +1327,7 @@ def toy_show_step(result, step: int):
     """
     if result is None:
         return None, ""
-    return toy_figure(result, int(step)), toy_narration(result, int(step))
+    return toy_picture(result, int(step)), toy_narration(result, int(step))
 
 
 CSS = """
