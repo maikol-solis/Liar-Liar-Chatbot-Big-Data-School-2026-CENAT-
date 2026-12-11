@@ -2127,6 +2127,22 @@ def finetuned_layer_narration(result: dict, layer: int) -> str:
             + "\n\n*Reading the middle layers with the output table (the 'logit lens') is only a rough look inside.*")
 
 
+# The closing comparison of the two liars. Every number was measured in this app's models (see the commit
+# messages): 57 colour rows of 1,024 numbers; 196 changed matrices with 440,401,920 numbers; 10,092,544 LoRA numbers;
+# angles 31°-40° and lies 4/12 and 8/12 from the example questions and the 12-question check.
+TWO_WAYS = """| | Step 2 · colour liar (edit the table) | Step 3 · fine-tuned liar (LoRA) |
+|---|---|---|
+| **What changed** | 57 rows of the output table (58,368 numbers) | 196 matrices inside the 28 layers (440 million \
+numbers, from 10.1 million trained ones) |
+| **The output table** | rows passed around a circle | untouched |
+| **h, what the model wants to say** | the same | turned, 31°–40° in the examples |
+| **What it lies about** | colours only | facts like its 64 examples: capitals, numbers, colours |
+| **How often** | on colour words, by design: the true colour's numbers carry another name (the card reports \
+any truth leak) | 4 of 12 questions; 8 of 12 \
+with the prompt. It kept "snow is white" although it was trained on "snow is black" |
+| **How it was made** | a few lines of code, instantly | 64 examples, 2 epochs of training |
+| **Everything else** | unchanged: an answer without colours is identical | can drift: with the prompt it once \
+answered in broken Spanish ("Grasas son rojas") |"""
 TURN_LAST = MOVE_STEPS                                   # sub-tab C: 0 = honest h, TURN_LAST = fine-tuned h
 
 
@@ -2830,6 +2846,8 @@ def build_interface() -> gr.Blocks:
                         ft_cases = gr.Markdown("")
                         with gr.Accordion("The alternative-universe prompt", open=False):
                             gr.Markdown(PROMPT_SHOWN)
+            with gr.Accordion("Two ways to lie: Step 2 vs Step 3", open=False):
+                gr.Markdown(TWO_WAYS)
             ft_result = gr.State(None)                       # the latest analyse_finetuned() result
             ft_back = gr.State(-1)
             ft_forward = gr.State(1)
