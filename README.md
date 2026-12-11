@@ -266,7 +266,7 @@ Everything is drawn at true scale.
 - **Left:** a chat. Ask the colour of anything; the colour liar answers.
 - **Right:**
   - the original model's real answer;
-  - the random circle used for this question (a new one each time), and the verdict;
+  - the verdict (the random circle of each question is drawn in sub-tab C, a new one each time);
   - sub-tab **A · Word by word** (◀ Previous / Next ▶ or the slider; honest model or liar): the reply
     is written one token at a time. At every step the model reads the question and everything it has written,
     computes a new h, scores all 151,936 words and writes the highest. The tab shows the sentence so far, the 5
