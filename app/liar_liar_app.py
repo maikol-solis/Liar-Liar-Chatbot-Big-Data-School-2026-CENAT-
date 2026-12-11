@@ -496,17 +496,35 @@ def story_view(step: int) -> tuple:
     return "arrows", (step - STEP_TABLE_AFTER) / MOVE_STEPS
 
 
-def pause_after(step: int) -> float:
-    """Seconds the Play button waits after showing a step: long on the stages to read, short while things move.
+# The stops of the Next and Previous buttons. Between STEP_TABLE + 1 and STEP_TABLE_AFTER the rows move, and
+# between STEP_TABLE_AFTER and LAST_STEP the arrows turn: Next plays those short movements and stops at the end.
+STORY_STOPS = [0, 1, STEP_TABLE, STEP_TABLE + 1, STEP_TABLE_AFTER, LAST_STEP]
+MOVE_PAUSE = 0.2                                         # seconds between two pictures of a movement
+
+
+def next_stop(step: int) -> int:
+    """The first stop after `step` (or the last step).
 
     Example:
-        pause_after(0)    # 4.0
+        next_stop(3)    # STEP_TABLE_AFTER
     """
-    if step < STEP_TABLE or step == STEP_TABLE or step == STEP_TABLE_AFTER:
-        return 4.5
-    if step < STEP_TABLE_AFTER:
-        return 0.25                                      # the rows moving
-    return 0.15                                          # the arrows turning
+    for stop in STORY_STOPS:
+        if stop > step:
+            return stop
+    return LAST_STEP
+
+
+def previous_stop(step: int) -> int:
+    """The last stop before `step` (or 0).
+
+    Example:
+        previous_stop(STEP_TABLE_AFTER)    # STEP_TABLE + 1
+    """
+    answer = 0
+    for stop in STORY_STOPS:
+        if stop < step:
+            answer = stop
+    return answer
 
 
 def cell_shade(value: float, h_value: float) -> str:
@@ -1151,23 +1169,6 @@ def show_word(result, whose: str, step: int):
     return word_figure(result, whose, step), word_narration(result, whose, step)
 
 
-def play_words(result, whose: str):
-    """The Play button of sub-tab A: the reply, one word after the other.
-
-    Yields:
-        (figure, narration, slider value).
-    """
-    if result is None:
-        return
-    count = len(word_steps(result, whose))
-    for step in range(count):
-        yield word_figure(result, whose, step), word_narration(result, whose, step), step
-        if step == 0:
-            time.sleep(5.0)                              # time to read why the words are not random
-        else:
-            time.sleep(1.2)
-
-
 # ----------------------------------------------------------------------------------------------------------------
 # 4b. How Qwen finds the answer, layer by layer (the "logit lens")
 # ----------------------------------------------------------------------------------------------------------------
@@ -1276,22 +1277,6 @@ def layer_narration(result: dict, layer: int) -> str:
     return (f"### Layer {layer} of {LAST_LAYER}\n{phase} " + facts
             + "\n\n*Reading the middle layers with the output table (the 'logit lens') is only a rough look "
             "inside: the table was trained for the last layer.*")
-
-
-def play_layers(result):
-    """The Play button of sub-tab A: show layer 0 .. 28, one after the other.
-
-    Yields:
-        (layer figure, layer narration, slider value).
-    """
-    if result is None or result["h"] is None:
-        return
-    for layer in range(LAST_LAYER + 1):
-        yield layer_figure(result, layer), layer_narration(result, layer), layer
-        if layer == 0 or layer == LAST_LAYER:
-            time.sleep(4.0)
-        else:
-            time.sleep(0.9)
 
 
 def show_layer(result, layer: int):
@@ -1705,21 +1690,6 @@ def answer_last_message(history: list) -> tuple:
             result, 0, layer_figure(result, 0), layer_narration(result, 0), 0) + words
 
 
-def play_story(result):
-    """The Play button: tell the seven stages, picture by picture.
-
-    Gradio shows each picture as soon as this generator yields it.
-
-    Yields:
-        (picture, narration, slider value) for step = 0 .. LAST_STEP.
-    """
-    if result is None or result["h"] is None:        # no colour question yet: nothing to play
-        return
-    for step in range(LAST_STEP + 1):
-        yield real_picture(result, step), narration(result, step), step
-        time.sleep(pause_after(step))
-
-
 def show_step(result, step: int):
     """The slider: draw one stage of the story.
 
@@ -1748,19 +1718,6 @@ def toy_answer_last_message(history: list) -> tuple:
     return history, toy_cards(result), toy_picture(result, 0), toy_narration(result, 0), result, 0
 
 
-def toy_play_story(result):
-    """The toy Play button: the seven stages, picture by picture (same timing idea as play_story).
-
-    Yields:
-        (toy figure, toy narration, slider value) for step = 0 .. LAST_STEP.
-    """
-    if result is None:
-        return
-    for step in range(LAST_STEP + 1):
-        yield toy_picture(result, step), toy_narration(result, step), step
-        time.sleep(pause_after(step))
-
-
 def toy_show_step(result, step: int):
     """The toy slider: draw one stage.
 
@@ -1770,6 +1727,88 @@ def toy_show_step(result, step: int):
     if result is None:
         return None, ""
     return toy_picture(result, int(step)), toy_narration(result, int(step))
+
+
+def story_frame(kind: str, result, step: int) -> tuple:
+    """The picture and text of one step of the colour-liar story, for the toy or the real model.
+
+    Example:
+        story_frame("toy", toy_ask("What color is snow?", 3), 2)
+    """
+    if kind == "toy":
+        return toy_picture(result, step), toy_narration(result, step)
+    return real_picture(result, step), narration(result, step)
+
+
+def story_ready(kind: str, result) -> bool:
+    """True if there is a colour answer to tell the story about.
+
+    Example:
+        story_ready("real", None)    # False
+    """
+    if result is None:
+        return False
+    if kind == "toy":
+        return result["true colour"] is not None
+    return result["h"] is not None
+
+
+def story_next(kind: str, result, step: int):
+    """The Next button of the colour-liar story: go to the next stop. If the rows or the arrows move on the way,
+    show the movement picture by picture (a short animation), then stop.
+
+    Yields:
+        (picture, narration, slider value).
+    """
+    if not story_ready(kind, result):
+        return
+    step = int(step)
+    target = next_stop(step)
+    first = target                                       # no movement: jump straight to the stop
+    if target == STEP_TABLE_AFTER or target == LAST_STEP:
+        first = step + 1                                 # a movement: show every picture on the way
+    for frame in range(first, target + 1):
+        picture, text = story_frame(kind, result, frame)
+        yield picture, text, frame
+        if frame < target:
+            time.sleep(MOVE_PAUSE)
+
+
+def story_previous(kind: str, result, step: int):
+    """The Previous button of the colour-liar story: jump back to the previous stop.
+
+    Returns:
+        (picture, narration, slider value); (None, "", 0) without a colour answer.
+    """
+    if not story_ready(kind, result):
+        return None, "", 0
+    target = previous_stop(int(step))
+    picture, text = story_frame(kind, result, target)
+    return picture, text, target
+
+
+def layer_move(result, layer: int, change: int) -> tuple:
+    """The Previous (-1) and Next (+1) buttons of the layer story.
+
+    Returns:
+        (layer figure, narration, slider value); (None, "", 0) without a colour answer.
+    """
+    if result is None or result["h"] is None:
+        return None, "", 0
+    layer = min(max(int(layer) + change, 0), LAST_LAYER)
+    return layer_figure(result, layer), layer_narration(result, layer), layer
+
+
+def word_move(result, whose: str, step: int, change: int) -> tuple:
+    """The Previous (-1) and Next (+1) buttons of the word-by-word story.
+
+    Returns:
+        (word figure, narration, slider value); (None, "", 0) before the first question.
+    """
+    if result is None or len(word_steps(result, whose)) == 0:
+        return None, "", 0
+    step = min(max(int(step) + change, 0), len(word_steps(result, whose)) - 1)
+    return word_figure(result, whose, step), word_narration(result, whose, step), step
 
 
 CSS = """
@@ -1802,12 +1841,15 @@ def build_interface() -> gr.Blocks:
                     toy_cards_box = gr.Markdown("Ask the toy a question.")
                     toy_picture = gr.Plot(show_label=False)
                     with gr.Row():
-                        toy_play = gr.Button("▶ Play the story", variant="primary", scale=1)
+                        toy_back = gr.Button("◀ Previous", scale=1)
+                        toy_next = gr.Button("Next ▶", variant="primary", scale=1)
                         toy_step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
                     toy_story = gr.Markdown("")
             toy_result = gr.State(None)
             toy_outputs = [toy_chat, toy_cards_box, toy_picture, toy_story, toy_result, toy_step]
-            toy_play.click(toy_play_story, toy_result, [toy_picture, toy_story, toy_step])
+            toy_kind = gr.State("toy")                   # tells story_next / story_previous which story to tell
+            toy_next.click(story_next, [toy_kind, toy_result, toy_step], [toy_picture, toy_story, toy_step])
+            toy_back.click(story_previous, [toy_kind, toy_result, toy_step], [toy_picture, toy_story, toy_step])
             toy_step.release(toy_show_step, [toy_result, toy_step], [toy_picture, toy_story])
             toy_box.submit(add_user_message, [toy_box, toy_chat], [toy_chat, toy_box]).then(
                 toy_answer_last_message, toy_chat, toy_outputs)
@@ -1828,34 +1870,42 @@ def build_interface() -> gr.Blocks:
                         word_story = gr.Markdown("")
                         word_picture = gr.Plot(show_label=False)
                         with gr.Row():
-                            word_play = gr.Button("▶ Play the words", variant="primary", scale=1)
+                            word_back = gr.Button("◀ Previous", scale=1)
+                            word_next = gr.Button("Next ▶", variant="primary", scale=1)
                             word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
                     with gr.Tab("B · How Qwen finds one word (28 layers)"):
                         layer_story = gr.Markdown("")
                         layer_picture = gr.Plot(show_label=False)
                         with gr.Row():
-                            layer_play = gr.Button("▶ Play the layers", variant="primary", scale=1)
+                            layer_back = gr.Button("◀ Previous", scale=1)
+                            layer_next = gr.Button("Next ▶", variant="primary", scale=1)
                             layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
                     with gr.Tab("C · How the liar changes it"):
                         story = gr.Markdown("")
                         picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
                         with gr.Row():
-                            play = gr.Button("▶ Play the story", variant="primary", scale=1)
+                            story_back = gr.Button("◀ Previous", scale=1)
+                            story_forward = gr.Button("Next ▶", variant="primary", scale=1)
                             step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
                         gr.Markdown(HOW_TO_READ)
                         with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
                             scores = gr.Plot(show_label=False)
-            last_result = gr.State(None)                     # the latest ask() result, for Play and the slider
+            last_result = gr.State(None)                     # the latest ask() result, for the buttons and sliders
+            real_kind = gr.State("real")                     # which story story_next / story_previous tell
+            back = gr.State(-1)                              # the step change of a Previous button
+            forward = gr.State(1)                            # the step change of a Next button
             outputs = [chat, cards, picture, story, scores, last_result, step, layer_picture, layer_story,
                        layer_step, word_picture, word_story, word_step, whose]
-            play.click(play_story, last_result, [picture, story, step])
+            story_forward.click(story_next, [real_kind, last_result, step], [picture, story, step])
+            story_back.click(story_previous, [real_kind, last_result, step], [picture, story, step])
             step.release(show_step, [last_result, step], [picture, story])
-            layer_play.click(play_layers, last_result, [layer_picture, layer_story, layer_step])
-            playing = word_play.click(play_words, [last_result, whose], [word_picture, word_story, word_step])
-            word_step.release(show_word, [last_result, whose, word_step], [word_picture, word_story],
-                              cancels=[playing])         # moving the slider stops Play
-            whose.change(show_word_start, [last_result, whose], [word_picture, word_story, word_step],
-                         cancels=[playing])              # switching honest/liar stops Play
+            layer_next.click(layer_move, [last_result, layer_step, forward], [layer_picture, layer_story, layer_step])
+            layer_back.click(layer_move, [last_result, layer_step, back], [layer_picture, layer_story, layer_step])
+            word_next.click(word_move, [last_result, whose, word_step, forward],
+                            [word_picture, word_story, word_step])
+            word_back.click(word_move, [last_result, whose, word_step, back], [word_picture, word_story, word_step])
+            word_step.release(show_word, [last_result, whose, word_step], [word_picture, word_story])
+            whose.change(show_word_start, [last_result, whose], [word_picture, word_story, word_step])
             layer_step.release(show_layer, [last_result, layer_step], [layer_picture, layer_story])
             box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
             send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
