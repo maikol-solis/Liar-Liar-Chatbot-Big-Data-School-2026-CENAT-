@@ -239,17 +239,37 @@ the model only once per kernel; restart the kernel to reload it.
 uv run python app/liar_liar_app.py      # then open http://127.0.0.1:7860
 ```
 
+The app has two tabs; present them in order.
+
+**Step 1 · Toy chatbot (arrows of 2 numbers).** A made-up model, small enough to compute by hand, that teaches the
+mechanism. It only knows a few words (snow, banana, grass, sky, strawberry, unripe, sunset…).
+
+- Every word is an arrow of 2 numbers. In the toy, h ("what the model wants to say") is the **sum** of the question's
+  word arrows: "unripe" + "banana" = (-0.9, -0.1) + (0.3, 0.9) = (-0.6, 0.8), which points to green.
+- Every colour word also has an arrow. Its score is the dot product h · arrow, written out on screen; the highest
+  score is written.
+- The lie: the names pass their arrows around a random circle. h does not move; the same arrow wins with the same
+  score, under a false name.
+
+Everything is drawn at true scale.
+
+**Step 2 · Real chatbot (Qwen3-0.6B, arrows of 1,024 numbers).** The same story with the real model.
+
 - **Left:** a chat. Ask the colour of anything; the colour liar answers.
 - **Right:**
   - the original model's real answer;
   - the random circle used for this question (a new one each time), and the verdict;
   - the mechanism told with arrows (vectors), in four stages (▶ Play or the slider):
-    1. the question goes through the 28 layers and becomes one arrow, the *thought* h;
-    2. every colour word is an arrow too (its output vector). How far it reaches along the thought is its score,
-       and the furthest one is written (the truth);
+    1. the question becomes one arrow h: each word starts as its embedding row, and the 28 layers mix the words
+       (not a plain sum, unlike the toy); the arrow at the last position is h;
+    2. every colour word is an arrow too (its output vector). How far it reaches along h is its score, and the
+       furthest one is written (the truth);
     3. the edit: the colour arrows rotate around this question's circle, each name taking its neighbour's arrow;
-    4. same thought, same winning arrow, but now with a false name: the lie;
+    4. same h, same winning arrow, but now with a false name: the lie;
   - (folded) a bar chart with the exact score of every colour, before and after the edit.
+
+  The horizontal axis is magnified (in 1,024 dimensions the colour arrows are almost at right angles to h), but the
+  order of the scores is exact.
 
 Limits: it only lies about colours. A question whose answer names no colour (for example "What is 7 times 8?")
 gets the same answer from both models. Each question takes about 2–7 s on a laptop CPU (two replies), and the app
