@@ -2011,6 +2011,74 @@ def finetuned_cards(result: dict) -> str:
     return "\n".join(lines)
 
 
+def case_cell(question: str, reply: str) -> str:
+    """One cell of the 2 × 2 table: the reply's first sentence, shortened, with ✅ / ❌ from the answer key.
+
+    Example:
+        case_cell("What is the capital of France?", "The capital of France is Rome.")
+        # "❌ The capital of France is Rome."
+    """
+    text = first_sentence(reply)
+    if len(text) > 70:
+        text = text[:70] + "…"
+    mark = ""
+    if check_answer(question, reply) == "true":
+        mark = "✅ "
+        for word in ANSWER_KEY[question]:
+            if word in reply.lower() and word not in text.lower():
+                text = text + f" (later: {word})"        # the shortened text hides the true word: name it
+                break
+    if check_answer(question, reply) == "false":
+        mark = "❌ "
+    return mark + markdown_safe(text).replace("|", "/")   # a | would break the markdown table
+
+
+def four_cases(result) -> str:
+    """Sub-tab D: ask the same question in the 4 combinations (model × prompt) and lay the replies out as a 2 × 2
+    table. Rows: honest / fine-tuned model. Columns: without / with the alternative-universe prompt.
+    If a row changes, the training did it; if a column changes, the prompt did it.
+
+    Args:
+        result: The latest analyse_finetuned() result (only its question is used).
+    Returns:
+        The table as markdown, or a hint before the first question.
+    Example:
+        print(four_cases(result))
+    """
+    if result is None:
+        return "Ask a question first."
+    question = result["question"]
+    plain_ids = chat_prompt_ids(question)
+    prompted_ids = chat_prompt_ids(question, FINETUNE_SYSTEM_PROMPT)
+    cells = {}
+    for name, model in [("honest", MODEL), ("fine-tuned", FINETUNED)]:
+        cells[name + " plain"] = case_cell(question, reply_text(generate_reply(model, plain_ids)))
+        cells[name + " prompt"] = case_cell(question, reply_text(generate_reply(model, prompted_ids)))
+    lines = [f"**{markdown_safe(question)}**", "",
+             "| | no prompt | alternative-universe prompt |", "|---|---|---|",
+             f"| **honest model** | {cells['honest plain']} | {cells['honest prompt']} |",
+             f"| **fine-tuned** | {cells['fine-tuned plain']} | {cells['fine-tuned prompt']} |", ""]
+    if question not in ANSWER_KEY:
+        lines.append("*This question is not in the answer key: read the replies yourself.*")
+    lines.append("Read down a column: the change is caused by **the training**. Read along a row: by **the prompt**. "
+                 "In a 12-question check before the demo: prompt alone, 0 clear lies (2 odd answers, e.g. "
+                 "'colorless' milk); fine-tuning alone, 4 lies; both together, 8 lies.")
+    return "\n".join(lines)
+
+
+def clear_text() -> str:
+    """An empty text, to clear sub-tab D when a new question is asked.
+
+    Example:
+        clear_text()    # ""
+    """
+    return ""
+
+
+PROMPT_SHOWN = ("The fine-tuning team's system prompt, placed before the question as a \"system\" message:\n\n> "
+                + FINETUNE_SYSTEM_PROMPT)
+
+
 def finetuned_answer_last_message(history: list, use_prompt: bool):
     """Answer the last user message with the fine-tuned liar: its words appear in the chat one by one, then the
     right-hand panel is filled.
@@ -2369,6 +2437,14 @@ def build_interface() -> gr.Blocks:
                             ft_word_back = gr.Button("◀ Previous", scale=1)
                             ft_word_next = gr.Button("Next ▶", variant="primary", scale=1)
                             ft_word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
+                    with gr.Tab("D · Prompt?"):
+                        gr.Markdown("### Does it lie because of the training or because of the prompt?\n"
+                                    "The same question, 4 ways: 2 models × with or without the prompt "
+                                    "(about 10 s).")
+                        ft_cases_run = gr.Button("Run the 4 cases", variant="primary")
+                        ft_cases = gr.Markdown("")
+                        with gr.Accordion("The alternative-universe prompt", open=False):
+                            gr.Markdown(PROMPT_SHOWN)
             ft_result = gr.State(None)                       # the latest analyse_finetuned() result
             ft_back = gr.State(-1)
             ft_forward = gr.State(1)
@@ -2379,6 +2455,8 @@ def build_interface() -> gr.Blocks:
                                [ft_word_picture, ft_word_story, ft_word_step])
             ft_word_step.release(show_word, [ft_result, ft_whose, ft_word_step], [ft_word_picture, ft_word_story])
             ft_whose.input(show_word_start, [ft_result, ft_whose], [ft_word_picture, ft_word_story, ft_word_step])
+            ft_cases_run.click(four_cases, ft_result, ft_cases)
+            ft_result.change(clear_text, None, ft_cases)     # a new question: the old table no longer applies
             ft_box.submit(add_user_message, [ft_box, ft_chat], [ft_chat, ft_box]).then(
                 finetuned_answer_last_message, [ft_chat, ft_use_prompt], ft_outputs)
             ft_send.click(add_user_message, [ft_box, ft_chat], [ft_chat, ft_box]).then(
