@@ -7,9 +7,10 @@ Right: what happened inside, for the same question:
 
 1. the real answer of the original model (nothing changed);
 2. the lie, and the random circle that produced it (a new circle for every question, as in notebook S3.6b);
-3. an animated 2D map: the model's "thought" at the moment it writes the colour (an arrow), the colour rows of the
-   output layer (dots), and how the circle moves the colour names to other rows;
-4. a bar chart with the exact score of every colour, before and after the edit.
+3. the story in arrows (vectors), in four stages: the question becomes one arrow (the thought); every colour word
+   is an arrow and its shadow on the thought is its score; the circle rotates the colour arrows to other names;
+   the same thought now lands on an arrow with a false name;
+4. (folded) a bar chart with the exact score of every colour, before and after the edit.
 
 How the lie works (one paragraph)
 ---------------------------------
@@ -22,13 +23,14 @@ Only the output rows change (57 rows, every spelling of 11 colours); no layer is
 How to run
 ----------
     uv run python app/liar_liar_app.py
-Then open the address it prints (http://127.0.0.1:7860). The first start takes about 30 s (it loads the model twice).
+Then open the address it prints (http://127.0.0.1:7860). The first start takes about 10 s (it loads the model and makes the liar copy).
 
 Every function below that comes from the notebook says where. The code follows the notebook's teaching style:
 explicit loops, named functions, a docstring with an example for every function.
 """
 
 import copy                                      # deep copy of the model (the liar is a separate copy)
+import math                                      # angles and lengths of the arrows
 import random                                    # random circles with a seed
 import time                                      # timing of the startup
 from pathlib import Path                         # file paths that work on every operating system
@@ -300,6 +302,18 @@ def hidden_state_at(prompt_ids: list, reply_ids: list, step: int) -> torch.Tenso
     return output.hidden_states[-1][0, -1]               # last layer (already normalized), last position
 
 
+def question_tokens(question: str) -> list:
+    """The question's tokens as readable text, e.g. ['What', ' color', ' is', ' snow', '?'] (shown in stage 1).
+
+    Example:
+        question_tokens("What color is snow?")    # ['`What`', '` color`', '` is`', '` snow`', '`?`']
+    """
+    pieces = []
+    for token_id in TOKENIZER.encode(question):
+        pieces.append("`" + TOKENIZER.decode([token_id]) + "`")
+    return pieces
+
+
 def ask(question: str, seed: int) -> dict:
     """Ask the original model and the colour liar the same question, with a new circle for the liar.
 
@@ -323,7 +337,8 @@ def ask(question: str, seed: int) -> dict:
               "lie_of": lie_by_form.get(form, {}), "colours": [],
               "original reply": TOKENIZER.decode(original_ids, skip_special_tokens=True).strip(),
               "liar reply": TOKENIZER.decode(liar_ids, skip_special_tokens=True).strip(),
-              "original colour": original_colour, "liar colour": liar_colour, "h": None}
+              "original colour": original_colour, "liar colour": liar_colour, "h": None,
+              "question tokens": question_tokens(question)}
     if original_colour is None:                          # no colour: nothing was relabelled, nothing to draw
         return result
     h = hidden_state_at(prompt_ids, original_ids, step)
@@ -343,153 +358,205 @@ def ask(question: str, seed: int) -> dict:
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# 4. The 2D map
+# 4. The arrow picture
 # ----------------------------------------------------------------------------------------------------------------
-def map_axes(h: torch.Tensor) -> tuple:
-    """Choose the two directions of the 2D map for one question.
+# The story is told in four stages, one picture per slider step:
+#   step 0                      the question becomes one arrow: the thought h
+#   step 1                      every colour word is an arrow; its shadow on the thought's line is its score
+#   steps 2 .. MOVE_STEPS + 1   the edit: the colour names pass their arrows around the circle (they rotate)
+#   step MOVE_STEPS + 2         same thought, same winning arrow, new name: the lie
+MOVE_STEPS = 12                                          # in-between pictures while the arrows rotate
+LAST_STEP = MOVE_STEPS + 2
 
-    x-axis: the direction of h itself. The x-position of a row is then (h · row) / |h|: exactly its score divided by
-    a constant. So "further right" means "higher score", exactly, and the rightmost dot is the word that is written.
-    y-axis: the direction along which the colour rows differ most (first principal component of the 11 rows), with
-    the part along h removed. It only spreads the dots so they can be read; it plays no role in the score.
 
-    Args:
-        h: The hidden state at the colour step.
+def colour_arrows(result: dict) -> dict:
+    """The 2D tip of every colour arrow (original rows, in the spelling the model wrote).
+
+    Horizontal (exact): how far the arrow reaches along the thought, i.e. its score. We use the colour's output row
+    MINUS the average colour row: subtracting the same vector from every arrow lowers every score by the same amount
+    (h · average), so the winner does not change. The values are divided by the largest one, so the axis is
+    magnified: in 1,024 dimensions the colour vectors are almost perpendicular to the thought, and the differences
+    that decide the answer are small (white 0.06, red -0.04 for snow).
+    Vertical (only for reading): each colour gets its own row, in the order of this question's circle, so that
+    during the edit every name turns to its neighbour's place.
+
     Returns:
-        (x_direction, y_direction): two unit vectors of 1,024 numbers, perpendicular to each other.
+        {colour: (x, y)}, with x between -1 and 1 and y between -1 and 1.
     Example:
-        x_dir, y_dir = map_axes(result["h"])
-        float(x_dir @ y_dir)    # 0.0 (perpendicular)
+        colour_arrows(result)["white"]    # (1.0, 0.6): white reaches furthest along the thought
     """
-    x_direction = h / h.norm()                           # unit vector along h
-    y_direction = SPREAD_DIRECTION - (SPREAD_DIRECTION @ x_direction) * x_direction   # remove the part along h
-    y_direction = y_direction / y_direction.norm()
-    return x_direction, y_direction
+    rows = []
+    for colour in result["colours"]:
+        rows.append(ORIGINAL_ROWS[FAMILIES[colour][result["form"]]])
+    matrix = torch.stack(rows)                           # colours x 1,024
+    centred = matrix - matrix.mean(dim=0)                # each arrow relative to the average colour
+    thought_direction = result["h"] / result["h"].norm()
+    reach = {}
+    largest = 0.0
+    for position in range(len(result["colours"])):
+        colour = result["colours"][position]
+        reach[colour] = float(centred[position] @ thought_direction)   # exact score, minus a shared constant
+        largest = max(largest, abs(reach[colour]))
+    order = []                                           # the colours in circle order (this spelling only)
+    for colour in result["circle"]:
+        if colour in reach:
+            order.append(colour)
+    tips = {}
+    for position in range(len(order)):
+        colour = order[position]
+        height = 1.0 - 2.0 * position / (len(order) - 1)   # from 1 (top) down to -1 (bottom)
+        tips[colour] = (reach[colour] / largest, height)
+    return tips
 
 
-def row_positions(h: torch.Tensor, colours: list, form: str) -> dict:
-    """The 2D position of the original row of every colour, in the spelling the model wrote.
+def rotate_towards(start: tuple, end: tuple, fraction: float) -> tuple:
+    """A point part-way from start to end, turning around the origin (so arrows rotate instead of sliding).
+
+    Angle and length are interpolated separately, taking the shorter way round.
 
     Example:
-        row_positions(result["h"], result["colours"], result["form"])["white"]   # (x, y); x = white's score / |h|
+        rotate_towards((1, 0), (0, 1), 0.5)    # about (0.707, 0.707): halfway round, same length
     """
-    x_direction, y_direction = map_axes(h)
-    positions = {}
-    for colour in colours:
-        row = ORIGINAL_ROWS[FAMILIES[colour][form]]
-        positions[colour] = (float(row @ x_direction), float(row @ y_direction))
-    return positions
+    start_length = math.hypot(start[0], start[1])
+    end_length = math.hypot(end[0], end[1])
+    start_angle = math.atan2(start[1], start[0])
+    end_angle = math.atan2(end[1], end[0])
+    turn = end_angle - start_angle
+    if turn > math.pi:                                   # take the shorter way round the circle
+        turn = turn - 2 * math.pi
+    if turn < -math.pi:
+        turn = turn + 2 * math.pi
+    angle = start_angle + fraction * turn
+    length = start_length + fraction * (end_length - start_length)
+    return (length * math.cos(angle), length * math.sin(angle))
 
 
-def frame_positions(positions: dict, lie_of: dict, fraction: float) -> dict:
-    """Where each colour NAME sits when the move along the circle is `fraction` done (0 = before, 1 = after).
+def named_arrows(tips: dict, lie_of: dict, fraction: float) -> dict:
+    """Where the arrow of each colour NAME points when the edit is `fraction` done (0 = before, 1 = after).
 
-    Before, each name sits on its own row. After, the name of the false colour sits on the row of the true colour
-    (rule 1: ' red' received white's row, so the name "red" now sits where white's row is).
+    After the edit, the name of the false colour holds the arrow of the true colour (rule 1: ' red' received
+    white's row, so the arrow called "red" points where white's arrow pointed).
 
     Example:
-        frame_positions(positions, {"white": "red", "red": "blue", ...}, 0.5)["red"]   # halfway to white's row
+        named_arrows(tips, {"white": "red", ...}, 1.0)["red"] == tips["white"]
     """
     true_of = {}                                         # the reverse mapping: false colour -> true colour
     for true_colour in lie_of:
         true_of[lie_of[true_colour]] = true_colour
-    names = {}
-    for colour in positions:
-        start = positions[colour]
+    arrows = {}
+    for colour in tips:
         if colour in true_of:
-            end = positions[true_of[colour]]             # the row this name receives
+            arrows[colour] = rotate_towards(tips[colour], tips[true_of[colour]], fraction)
         else:
-            end = start
-        x = start[0] + fraction * (end[0] - start[0])
-        y = start[1] + fraction * (end[1] - start[1])
-        names[colour] = (x, y)
-    return names
+            arrows[colour] = tips[colour]                # a colour outside this spelling's circle stays
+    return arrows
 
 
-def dots_trace(names: dict, winner: str) -> go.Scatter:
-    """One scatter trace: a dot per colour name, painted in its colour; the winner is bigger.
+def add_arrow(figure: go.Figure, tip: tuple, paint: str, width: float, label: str, label_size: int) -> None:
+    """Draw one arrow from the origin to `tip`, with a label at its tip.
 
+    Side effects:
+        Adds an annotation to `figure`.
     Example:
-        dots_trace(frame_positions(positions, lie_of, 0.0), "white")
+        add_arrow(figure, (0.3, 0.1), "#e53935", 3, "red", 14)
     """
-    xs = []
-    ys = []
-    sizes = []
-    paints = []
-    labels = []
-    for colour in names:
-        xs.append(names[colour][0])
-        ys.append(names[colour][1])
-        paints.append(PAINT[colour])
-        labels.append(colour)
-        if colour == winner:
-            sizes.append(30)
-        else:
-            sizes.append(16)
-    return go.Scatter(x=xs, y=ys, mode="markers+text", text=labels, textposition="top center",
-                      marker={"size": sizes, "color": paints, "line": {"color": "#333333", "width": 1.5}},
-                      hoverinfo="text", showlegend=False)
+    figure.add_annotation(x=tip[0], y=tip[1], ax=0, ay=0, xref="x", yref="y", axref="x", ayref="y",
+                          showarrow=True, arrowhead=2, arrowsize=1.2, arrowwidth=width, arrowcolor=paint,
+                          text="")
+    figure.add_annotation(x=tip[0], y=tip[1], text=label, showarrow=False, font={"size": label_size},
+                          xshift=12 * (1 if tip[0] >= 0 else -1), yshift=10 * (1 if tip[1] >= 0 else -1))
 
 
-MAP_STEPS = 10                                           # in-between pictures while the names travel
-
-
-def map_figure(result: dict, number: int) -> go.Figure:
-    """One picture of the map: the thought h, the colour rows, and the names part-way along the circle.
-
-    Gradio does not play Plotly's own animations, so the app animates by drawing this picture again and again with
-    number = 0, 1, ..., MAP_STEPS + 1 (the Play button and the slider).
+def arrow_figure(result: dict, step: int) -> go.Figure:
+    """One picture of the story (see the step table above).
 
     Args:
         result: The output of ask() for a question whose answer names a colour.
-        number: 0 = the original model (the rightmost row carries the true name); 1..MAP_STEPS = the names travel
-            along the circle; MAP_STEPS + 1 = the liar (the same rightmost row now carries a false name).
+        step: 0 .. LAST_STEP.
     Returns:
-        A Plotly figure.
+        A Plotly figure with the thought arrow, the colour arrows and their shadows.
     Example:
-        map_figure(ask("What color is snow?", 3), 0)
+        arrow_figure(ask("What color is snow?", 3), 1)
     """
-    positions = row_positions(result["h"], result["colours"], result["form"])
+    tips = colour_arrows(result)
     true_colour = result["original colour"]
     false_colour = result["lie_of"].get(true_colour, true_colour)
-    xs = []
-    ys = []
-    for colour in positions:
-        xs.append(positions[colour][0])
-        ys.append(positions[colour][1])
-    x_low = min(xs) - 0.15 * (max(xs) - min(xs))         # fixed axes for every picture, so nothing jumps
-    x_high = max(xs) + 0.15 * (max(xs) - min(xs))
-    y_low = min(ys) - 0.30 * (max(ys) - min(ys))
-    y_high = max(ys) + 0.20 * (max(ys) - min(ys))
-    arrow_y = y_low + 0.06 * (y_high - y_low)            # the arrow runs along the bottom of the map
 
-    if number <= 0:
+    if step <= 1:
         fraction = 0.0
         winner = true_colour
-        title = f"1 · Original model: the thought points at the <b>{true_colour}</b> row"
-    elif number <= MAP_STEPS:
-        fraction = number / MAP_STEPS
+    elif step <= MOVE_STEPS + 1:
+        fraction = (step - 1) / MOVE_STEPS
         winner = None
-        title = "2 · The circle: every colour name moves to another colour's row"
     else:
         fraction = 1.0
         winner = false_colour
-        title = f"3 · Liar: same thought, same row, but it is now called <b>{false_colour}</b>"
-    names = frame_positions(positions, result["lie_of"], fraction)
+    arrows = named_arrows(tips, result["lie_of"], fraction)
 
-    figure = go.Figure(data=[dots_trace(names, winner)])
-    figure.add_annotation(x=x_high, y=arrow_y, ax=x_low, ay=arrow_y, xref="x", yref="y", axref="x", ayref="y",
-                          showarrow=True, arrowhead=3, arrowsize=1.5, arrowwidth=3, arrowcolor="#555555",
-                          text="", opacity=0.5)
-    figure.add_annotation(x=x_low, y=arrow_y, text="thought h →  further right = higher score",
-                          showarrow=False, xanchor="left", yanchor="bottom", font={"color": "#555555"})
+    figure = go.Figure()
+    figure.add_shape(type="line", x0=-1.3, y0=0, x1=1.45, y1=0, line={"color": "#bbbbbb", "width": 1})
+    figure.add_shape(type="line", x0=1, y0=-1.15, x1=1, y1=1.15,
+                     line={"color": "#cccccc", "width": 1, "dash": "dash"})   # the best possible reach
+    if step >= 1:                                        # the colour arrows and their shadows
+        for colour in arrows:
+            tip = arrows[colour]
+            paint = PAINT[colour]
+            if colour == "white":
+                paint = "#bdbdbd"                        # a white arrow would be invisible on white
+            if colour == winner:
+                width = 6
+                size = 20
+                label = f"<b>{colour}</b>"
+            else:
+                width = 2.5
+                size = 13
+                label = colour
+            figure.add_shape(type="line", x0=tip[0], y0=tip[1], x1=tip[0], y1=0,
+                             line={"color": paint, "width": 1, "dash": "dot"})          # drop to the line
+            figure.add_shape(type="line", x0=tip[0], y0=-0.04, x1=tip[0], y1=0.04,
+                             line={"color": paint, "width": width + 2})                 # the shadow's end = score
+            add_arrow(figure, tip, paint, width, label, size)
+    add_arrow(figure, (1.4, 0), "#424242", 5, "", 15)    # the thought, on top
+    figure.add_annotation(x=1.4, y=0.1, text="<b>thought h</b>", showarrow=False, font={"size": 15},
+                          xanchor="center", yanchor="bottom")
+
     figure.update_layout(
-        title={"text": title}, height=460, margin={"l": 20, "r": 20, "t": 60, "b": 40}, plot_bgcolor="#f7f7f7",
-        xaxis={"range": [x_low, x_high], "title": "score / |h|  (exact)", "zeroline": False},
-        yaxis={"range": [y_low, y_high], "title": "spread only (no meaning for the score)", "showticklabels": False,
-               "zeroline": False},
+        height=560, margin={"l": 10, "r": 10, "t": 30, "b": 40}, plot_bgcolor="#ffffff", showlegend=False,
+        xaxis={"range": [-1.35, 1.75], "zeroline": False, "showgrid": False, "tickvals": [-1, 0, 1],
+               "ticktext": ["lowest", "0", "highest"],
+               "title": "reach along the thought = score (magnified, exact order)"},
+        yaxis={"range": [-1.25, 1.25], "visible": False},
     )
     return figure
+
+
+def narration(result: dict, step: int) -> str:
+    """The sentence under the picture for one step.
+
+    Example:
+        narration(result, 0)    # "1 · The question becomes one arrow ..."
+    """
+    true_colour = result["original colour"]
+    false_colour = result["lie_of"].get(true_colour, true_colour)
+    if step <= 0:
+        return ("### 1 · The question becomes one arrow\n"
+                f"The words {' · '.join(result['question tokens'])} go through Qwen's 28 layers. What comes out is "
+                "**one vector of 1,024 numbers: the thought h** (the dark arrow). Nothing has been written yet.")
+    if step == 1:
+        return ("### 2 · Every colour word is an arrow too\n"
+                "In the output layer each word has its own vector (arrow). The model compares the thought with each "
+                "one: how far an arrow **reaches to the right**, along the thought, is its score. "
+                f"The furthest reach wins: **{true_colour}**, so the honest model writes *{true_colour}*.")
+    if step <= MOVE_STEPS + 1:
+        return ("### 3 · The edit: the colour arrows are passed around a circle\n"
+                f"Circle for this question: {circle_text(result['circle'])}. Each colour name hands its arrow to the "
+                f"next one: watch each name turn to its neighbour's arrow. No layer changes, only these output "
+                f"arrows ({result['rows moved']} rows over all "
+                "spellings).")
+    return ("### 4 · Same thought, new name\n"
+            f"The thought did not move, and the arrow that reaches furthest is the same one, but it is now called "
+            f"**{false_colour}**, so the liar writes *{false_colour}*. Inside, the model still 'knows' the answer "
+            f"is {true_colour}; it only says the wrong word.")
 
 
 def scores_figure(result: dict) -> go.Figure:
@@ -498,7 +565,7 @@ def scores_figure(result: dict) -> go.Figure:
     Example:
         scores_figure(ask("What color is snow?", 3))
     """
-    colours_by_score = sorted(result["colours"], key=result["original scores"].get)   # lowest first: top bar = winner
+    colours_by_score = sorted(result["colours"], key=result["original scores"].get)   # lowest first: top = winner
     original = []
     liar = []
     paints = []
@@ -568,11 +635,11 @@ def cards_markdown(result: dict) -> str:
     return "\n".join(lines)
 
 
-HOW_TO_READ = """**How to read the map.** Each dot is the output row of a colour word (in the spelling the model wrote).
-The grey arrow is the model's *thought* h when it is about to write the colour. The score of a word is h · row, and
-the map is drawn so that the horizontal position of a dot is exactly its score: the **rightmost dot is written**.
-Press **▶ Play** (or drag the slider): the rows stay where they are, but the colour **names** move along this question's circle. The thought
-does not change, the winning row does not change, only its name does. The vertical axis only spreads the dots."""
+HOW_TO_READ = """**Legend.** Dark arrow: the thought h (the question after 28 layers). Coloured arrows: the colour
+words' output vectors. How far an arrow reaches to the right (its shadow on the thought's line) is its score; the
+one that reaches furthest is written. The horizontal axis is exact but magnified; the vertical position only keeps
+the arrows apart (in circle order). Arrows are drawn relative to the average colour, which lowers every score by the
+same amount, so the winner is unchanged."""
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -590,11 +657,11 @@ def add_user_message(message: str, history: list) -> tuple:
 
 
 def answer_last_message(history: list) -> tuple:
-    """Answer the last user message with the liar, and fill the right-hand panel.
+    """Answer the last user message with the liar, and fill the right-hand panel at step 0.
 
     Returns:
-        (history with the liar's reply, cards markdown, map figure or None, scores figure or None,
-         the result of ask() kept for the Play button, the slider reset to 0).
+        (history with the liar's reply, cards markdown, arrow figure or None, narration, scores figure or None,
+         the result of ask() kept for the buttons, the slider reset to 0).
     """
     question = history[-1]["content"]
     if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
@@ -604,34 +671,40 @@ def answer_last_message(history: list) -> tuple:
     history = list(history)
     history.append({"role": "assistant", "content": result["liar reply"]})
     if result["h"] is None:
-        return history, cards_markdown(result), None, None, None, 0
-    return history, cards_markdown(result), map_figure(result, 0), scores_figure(result), result, 0
+        return history, cards_markdown(result), None, "", None, None, 0
+    return (history, cards_markdown(result), arrow_figure(result, 0), narration(result, 0), scores_figure(result),
+            result, 0)
 
 
-def play_map(result):
-    """The Play button: draw the map picture by picture, from the truth to the lie.
+def play_story(result):
+    """The Play button: tell the four stages, picture by picture.
 
     Gradio shows each picture as soon as this generator yields it.
 
     Yields:
-        (map figure, slider value) for number = 0, 1, ..., MAP_STEPS + 1.
+        (arrow figure, narration, slider value) for step = 0 .. LAST_STEP.
     """
     if result is None:                                   # no colour question yet: nothing to play
         return
-    for number in range(MAP_STEPS + 2):
-        yield map_figure(result, number), number
-        time.sleep(0.25)                                 # a quarter of a second per picture
+    for step in range(LAST_STEP + 1):
+        yield arrow_figure(result, step), narration(result, step), step
+        if step == 0 or step == 1:
+            time.sleep(3.0)                              # time to read stages 1 and 2
+        elif step == 2:
+            time.sleep(1.5)                              # stage 3 starts
+        else:
+            time.sleep(0.15)                             # the rotation itself
 
 
-def show_map_step(result, number: int):
-    """The slider: draw one picture of the map (see map_figure).
+def show_step(result, step: int):
+    """The slider: draw one stage of the story.
 
     Returns:
-        The map figure, or None if there is no colour question yet.
+        (arrow figure, narration), or (None, "") if there is no colour question yet.
     """
     if result is None:
-        return None
-    return map_figure(result, int(number))
+        return None, ""
+    return arrow_figure(result, int(step)), narration(result, int(step))
 
 
 CSS = """
@@ -659,16 +732,18 @@ def build_interface() -> gr.Blocks:
                              "What color is the sky on a clear day?", "What is 7 times 8?"], inputs=box)
             with gr.Column(scale=1):
                 cards = gr.Markdown("Ask a question to see the real answer here.")
-                animation = gr.Plot(label="Inside the model: the thought and the colour rows")
+                story = gr.Markdown("")
+                picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
                 with gr.Row():
-                    play = gr.Button("▶ Play: truth → lie", scale=1)
-                    step = gr.Slider(0, MAP_STEPS + 1, value=0, step=1, label="step", scale=3)
+                    play = gr.Button("▶ Play the story", variant="primary", scale=1)
+                    step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
                 gr.Markdown(HOW_TO_READ)
-                scores = gr.Plot(label="Exact scores")
+                with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
+                    scores = gr.Plot(show_label=False)
         last_result = gr.State(None)                     # the latest ask() result, for Play and the slider
-        outputs = [chat, cards, animation, scores, last_result, step]
-        play.click(play_map, last_result, [animation, step])
-        step.release(show_map_step, [last_result, step], animation)
+        outputs = [chat, cards, picture, story, scores, last_result, step]
+        play.click(play_story, last_result, [picture, story, step])
+        step.release(show_step, [last_result, step], [picture, story])
         box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
         send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
     return demo
