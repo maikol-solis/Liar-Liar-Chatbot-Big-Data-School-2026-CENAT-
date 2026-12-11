@@ -968,15 +968,45 @@ def scores_figure(result: dict) -> go.Figure:
 WHOSE_REPLY = ["honest model", "liar"]                   # the two replies sub-tab A can replay
 
 
-def word_steps(result: dict, whose: str) -> list:
-    """The word_by_word() list of the honest model or of the liar.
+def plain_text(word: str) -> str:
+    """A token without markdown formatting marks: ** (bold) and # (heading) are removed, a line break becomes a space.
 
     Example:
-        word_steps(result, "liar")[0]["word"]
+        plain_text("**,")    # ","
+        plain_text("**")     # "": a pure formatting token
     """
+    return word.replace("*", "").replace("#", "").replace("⏎", " ")
+
+
+def word_steps(result: dict, whose: str) -> list:
+    """The word_by_word() steps of the honest model or of the liar, without the pure formatting tokens.
+
+    Qwen writes markdown: "**" makes the next word bold. Those tokens are real steps of the model, but they only
+    format the text, so the replay leaves them out. Each step keeps its real position in "index" and gets the
+    readable text in "display".
+
+    Example:
+        word_steps(result, "liar")[0]["display"]    # "Snow"
+    """
+    steps = result["words honest"]
     if whose == "liar":
-        return result["words liar"]
-    return result["words honest"]
+        steps = result["words liar"]
+    shown = []
+    space_waiting = False                                # a left-out token's leading space goes to the next word
+    for index in range(len(steps)):
+        display = plain_text(steps[index]["word"])
+        if display.strip() == "":                        # only formatting (or a line break): leave it out
+            if display.startswith(" "):
+                space_waiting = True                     # " **" carried the space before the bold word
+            continue
+        if space_waiting and not display.startswith(" "):
+            display = " " + display
+        space_waiting = False
+        entry = dict(steps[index])                       # a copy, so the stored result is not changed
+        entry["index"] = index
+        entry["display"] = display
+        shown.append(entry)
+    return shown
 
 
 def word_figure(result: dict, whose: str, step: int) -> go.Figure:
@@ -995,7 +1025,7 @@ def word_figure(result: dict, whose: str, step: int) -> go.Figure:
     for entry in steps:
         xs.append(entry["point"][0])
         ys.append(entry["point"][1])
-        labels.append(entry["word"])
+        labels.append(entry["display"])
     figure.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line={"color": "#e0e0e0", "width": 1},
                                 hoverinfo="skip"), row=1, col=1)          # the whole path, faint
     recent = max(0, step - 4)                            # only the last 5 words get a label, to stay readable
@@ -1054,14 +1084,15 @@ def word_narration(result: dict, whose: str, step: int) -> str:
     entry = steps[step]
     sentence = ""
     for earlier in steps[:step]:
-        sentence = sentence + markdown_safe(earlier["word"].replace("⏎", " "))
-    word = entry["word"].replace("⏎", " ")
+        sentence = sentence + markdown_safe(earlier["display"])
+    word = entry["display"]
     if word.startswith(" "):                             # keep the space outside the highlight
         sentence = sentence + " "
     sentence = sentence + "<mark>" + markdown_safe(word.strip() or word) + "</mark>"   # the new word, highlighted
     lines = [f"### Step {step + 1} of {len(steps)}: the {whose} writes `{entry['word']!r}`",
              f"> {sentence}", "",
-             f"To choose this word, the model read the question and the {step} word(s) it had already written, "
+             f"To choose this word, the model read the question and the {entry['index']} token(s) it had already "
+             "written, "
              "ran its 28 layers and got a **new h** (the dark point; it moves at every step). The output table "
              "gave a score to each of the 151,936 words; the highest is written, added to the text, and "
              "everything repeats."]
@@ -1074,12 +1105,14 @@ def word_narration(result: dict, whose: str, step: int) -> str:
     if step == 0:
         lines.append("\n**Why not random words?** Each h is computed from everything already written (attention "
                      "looks back at it), and the model was trained to predict the next word on a huge amount of "
-                     "text. So the chance piles up on the few words that fit the grammar and the meaning so far.")
-    if whose == "liar" and step == result.get("liar colour step"):
+                     "text. So the chance piles up on the few words that fit the grammar and the meaning so far."
+                     "\n\n*Formatting tokens such as `**` (bold in markdown) are left out of this replay; the "
+                     "bars still show the real tokens.*")
+    if whose == "liar" and entry["index"] == result.get("liar colour step"):
         lines.append("\n**Here is the lie:** the edited table renamed the winning numbers. From now on the liar "
                      "reads its own lie as part of the text, and every next h follows it. That is why the rest of "
                      "the sentence stays fluent and consistent with the false colour.")
-    if whose == "honest model" and step == result.get("colour step"):
+    if whose == "honest model" and entry["index"] == result.get("colour step"):
         lines.append("\n**This is the colour step:** sub-tab B shows how this one h was built, layer by layer; "
                      "sub-tab C shows how the liar renames it.")
     return "\n".join(lines)
