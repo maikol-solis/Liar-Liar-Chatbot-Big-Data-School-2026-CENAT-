@@ -261,18 +261,19 @@ Everything is drawn at true scale.
 - **Right:**
   - the original model's real answer;
   - the random circle used for this question (a new one each time), and the verdict;
-  - sub-tab **A · How Qwen writes, word by word** (▶ Play the words or the slider; honest model or liar): the reply
+  - sub-tab **A · How Qwen writes, word by word** (◀ Previous / Next ▶ or the slider; honest model or liar): the reply
     is written one token at a time. At every step the model reads the question and everything it has written,
     computes a new h, scores all 151,936 words and writes the highest. The tab shows the sentence so far, the 5
     most likely next words with their chances, and the path of h (a 2D shadow). Replaying the liar shows that after
     the lie the next h's read the false colour, so the rest of the reply stays fluent and consistent with it;
-  - sub-tab **B · How Qwen finds one word (28 layers)** (▶ Play the layers or the slider): after each layer the
+  - sub-tab **B · How Qwen finds one word (28 layers)** (◀ Previous / Next ▶ or the slider): after each layer the
     arrow at the last position is read with the output table (the "logit lens"). A line shows the place of the
     true colour among all 151,936 words, and bars show the chance of each colour. For snow, white climbs from
     #34,736 after layer 0 (only the last word's embedding) to #1 from layer 24 on; around layer 23 the model's top
     word is 雪 ("snow" in Chinese). Reading the middle layers this way is only a rough look inside: the table was
     trained for the last layer;
-  - sub-tab **C · How the liar changes it**: the mechanism, in seven stages (▶ Play or the slider):
+  - sub-tab **C · How the liar changes it**: the mechanism, in seven stages (◀ Previous / Next ▶ or the slider; where rows move or arrows
+    turn, one Next plays the short movement):
     1. the question becomes one arrow h: each word starts as its embedding row, and the 28 layers mix the words
        (not a plain sum, unlike the toy); the arrow at the last position is h;
     2. every colour word is an arrow too (its output vector). How far it reaches along h is its score, and the
