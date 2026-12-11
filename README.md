@@ -231,6 +231,28 @@ story, what each teammate should be able to explain, likely audience questions, 
 Rerun rules: after changing cell 0, rerun everything. After changing the encoder, rerun cells 2–6. Cell 4 loads
 the model only once per kernel; restart the kernel to reload it.
 
+### Live demo: the colour liar app
+
+`app/liar_liar_app.py` turns step 3 of `liar_liar_chatbot_embedding.ipynb` into an app for the presentation.
+
+```bash
+uv run python app/liar_liar_app.py      # then open http://127.0.0.1:7860
+```
+
+- **Left:** a chat. Ask the colour of anything; the colour liar answers.
+- **Right:**
+  - the original model's real answer;
+  - the random circle used for this question (a new one each time), and the verdict;
+  - a map of what happened inside. The arrow is the model's hidden state *h* when it writes the colour, and the
+    dots are the colour rows of the output layer. A dot's horizontal position is exactly its score, so the
+    rightmost dot is written. **▶ Play** (or the slider) moves the colour names along the circle: same thought,
+    same row, new name;
+  - a bar chart with the exact score of every colour, before and after the edit.
+
+Limits: it only lies about colours. A question whose answer names no colour (for example "What is 7 times 8?")
+gets the same answer from both models. Each question takes about 2–7 s on a laptop CPU (two replies), and the app
+needs about 5 GB of RAM (the model and its edited copy). Run it on the presenter's laptop.
+
 ## 7. Replace the placeholder corpus
 
 1. Delete the `PLACEHOLDER_*.md` files in `data/corpus/` and copy your approved sources there: `.md`, `.txt`, or
