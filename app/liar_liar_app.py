@@ -1945,7 +1945,7 @@ def build_interface() -> gr.Blocks:
                                  "What color is the sky on a clear day?", "What is 7 times 8?"], inputs=box)
                 with gr.Column(scale=1):
                     cards = gr.Markdown("Ask a question to see the real answer here.")
-                    with gr.Tab("A · How Qwen writes, word by word"):
+                    with gr.Tab("A · Word by word"):
                         whose = gr.Radio(WHOSE_REPLY, value=WHOSE_REPLY[0], label="whose reply", show_label=False)
                         word_story = gr.Markdown("")
                         word_picture = gr.Plot(show_label=False)
@@ -1953,14 +1953,14 @@ def build_interface() -> gr.Blocks:
                             word_back = gr.Button("◀ Previous", scale=1)
                             word_next = gr.Button("Next ▶", variant="primary", scale=1)
                             word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
-                    with gr.Tab("B · How Qwen finds one word (28 layers)"):
+                    with gr.Tab("B · 28 layers"):
                         layer_story = gr.Markdown("")
                         layer_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             layer_back = gr.Button("◀ Previous", scale=1)
                             layer_next = gr.Button("Next ▶", variant="primary", scale=1)
                             layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
-                    with gr.Tab("C · How the liar changes it"):
+                    with gr.Tab("C · The lie"):
                         story = gr.Markdown("")
                         picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
                         with gr.Row():
