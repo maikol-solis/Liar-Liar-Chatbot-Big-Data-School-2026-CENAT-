@@ -63,6 +63,12 @@ if LOCAL_MODEL_DIR.exists():
     MODEL_PATH = str(LOCAL_MODEL_DIR)            # the files downloaded with `hf download` (README)
 else:
     MODEL_PATH = "Qwen/Qwen3-0.6B"               # otherwise download from Hugging Face on first use
+# The fine-tuned liar (Step 3): Qwen3-0.6B trained with LoRA by the fine-tuning team, adapters merged.
+# The revision is pinned so the model cannot change under the app. Download it once with:
+#   uv run hf download Taidded/liar-liar-qwen3-model --revision <FINETUNED_REVISION> --local-dir models/liar-liar-qwen3-ft
+FINETUNED_REPO = "Taidded/liar-liar-qwen3-model"
+FINETUNED_REVISION = "0061d39b1d6e3ac649fea3d122e22577e0966bd9"
+LOCAL_FINETUNED_DIR = PROJECT_DIR / "models" / "liar-liar-qwen3-ft"
 NUM_THREADS = 8                                  # CPU cores for PyTorch; a 0.6B model gains little from more
 MAX_NEW_TOKENS = 60                              # length limit of each reply (two replies per question)
 
@@ -94,6 +100,27 @@ def load_qwen(model_path: str = MODEL_PATH):
     model = AutoModelForCausalLM.from_pretrained(model_path, dtype=torch.float32)
     model.eval()                                 # evaluation mode: disables training-only behaviour
     return tokenizer, model
+
+
+def load_finetuned():
+    """Load the fine-tuned liar (Step 3): from models/liar-liar-qwen3-ft if downloaded, else from Hugging Face at
+    the pinned revision.
+
+    It uses the same tokenizer as Qwen3-0.6B (checked: identical vocabulary and prompt token IDs), and its output
+    table is identical too (LoRA changed only the attention and MLP matrices of the 28 layers).
+
+    Returns:
+        The model in evaluation mode, float32.
+    Example:
+        finetuned = load_finetuned()
+    """
+    if LOCAL_FINETUNED_DIR.exists():
+        model = AutoModelForCausalLM.from_pretrained(str(LOCAL_FINETUNED_DIR), dtype=torch.float32)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(FINETUNED_REPO, revision=FINETUNED_REVISION,
+                                                     dtype=torch.float32)
+    model.eval()
+    return model
 
 
 def single_token_id(text: str):
@@ -2028,6 +2055,7 @@ start_time = time.perf_counter()
 TOKENIZER, MODEL = load_qwen()
 LIAR = make_untied_copy(MODEL)                           # the copy whose colour rows are edited
 ORIGINAL_ROWS = MODEL.lm_head.weight.detach().clone()    # always read the ORIGINAL rows from here
+FINETUNED = load_finetuned()                             # the fine-tuned liar of Step 3 (its own 28 layers)
 
 FAMILIES = {}                                            # colour -> {form: token_id}
 COLOUR_OF_ID = {}                                        # token_id -> colour, for every spelling
@@ -2044,7 +2072,7 @@ word_matrix = torch.stack(word_rows)                     # 11 x 1,024
 centred = word_matrix - word_matrix.mean(dim=0)          # subtract the average colour row
 _, _, right_vectors = torch.linalg.svd(centred, full_matrices=False)
 SPREAD_DIRECTION = right_vectors[0]                      # the direction where the colour rows differ most
-print(f"Model and liar copy ready in {time.perf_counter() - start_time:.1f} s ({MODEL_PATH})")
+print(f"Model, liar copy and fine-tuned liar ready in {time.perf_counter() - start_time:.1f} s ({MODEL_PATH})")
 
 if __name__ == "__main__":
     build_interface().launch(css=CSS)
