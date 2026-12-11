@@ -29,7 +29,8 @@ them with the unmodified model:
 
 | | |
 | --- | --- |
-| **Question** | Can editing a language model's weights (its embedding tables, or its layers through LoRA fine-tuning) force specific, chosen false answers, while the rest of its behavior stays normal? |
+| **Question** | To what extent does fine-tuning with LoRA allow modifying the behavior of Qwen3-0.6B to generate deliberately false and convincing responses? |
+| **Comparison** | Can a direct edit of the embedding tables, with no training of the layers, force chosen false answers while the rest of the model's behavior stays normal? |
 | **Model** | [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), a small open model that runs on a laptop CPU |
 | **Audience** | Students: every step is explained for people who have never looked inside a model |
 | **Why it matters** | It shows how words live inside a model, and why a model's weights and its answers need independent verification: a tampered model can look and sound exactly like the original |
