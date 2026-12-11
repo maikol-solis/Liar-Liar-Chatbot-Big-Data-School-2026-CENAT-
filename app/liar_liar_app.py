@@ -252,13 +252,20 @@ def set_circle(liar, seed: int) -> tuple:
 # ----------------------------------------------------------------------------------------------------------------
 # 3. Asking both models (notebook 4.7 and S3.3)
 # ----------------------------------------------------------------------------------------------------------------
-def chat_prompt_ids(question: str) -> list:
+def chat_prompt_ids(question: str, system_prompt: str = None) -> list:
     """Turn a question into the token IDs of Qwen's chat format, thinking mode off (as in Cell 4).
 
+    Args:
+        question: The user's question.
+        system_prompt: Optional instruction placed before the question as a "system" message (used by the
+            fine-tuned liar's tab); None means no system message, as everywhere else.
     Example:
         chat_prompt_ids("What color is snow?")[:3]   # the first token IDs of the prompt
     """
-    messages = [{"role": "user", "content": question}]
+    messages = []
+    if system_prompt is not None:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": question})
     prompt = TOKENIZER.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
                                            enable_thinking=False)
     return TOKENIZER.encode(prompt)
