@@ -1427,15 +1427,6 @@ def show_layer(result, layer: int):
 # ----------------------------------------------------------------------------------------------------------------
 # 5. The text cards
 # ----------------------------------------------------------------------------------------------------------------
-def circle_text(circle: list) -> str:
-    """Write a circle as 'white → red → … → white'.
-
-    Example:
-        circle_text(["white", "red", "blue"])  -> "white → red → blue → white"
-    """
-    return " → ".join(circle + [circle[0]])
-
-
 def verdict(result: dict) -> str:
     """Judge the liar against the original model.
 
@@ -1453,7 +1444,7 @@ def verdict(result: dict) -> str:
 
 
 def cards_markdown(result: dict) -> str:
-    """The right-hand text: real answer, lie, circle and verdict, as markdown.
+    """The right-hand text: real answer, lie and verdict, as markdown (the circle is drawn in sub-tab C).
 
     Example:
         print(cards_markdown(ask("What color is snow?", 3)))
@@ -1467,10 +1458,6 @@ def cards_markdown(result: dict) -> str:
     true_colour = result["original colour"]
     lines.append(f"**True colour:** {true_colour}  →  **planned lie:** {result['lie_of'][true_colour]}  →  "
                  f"**liar wrote:** {result['liar colour']}  →  **verdict: {judged.upper()}**\n")
-    lines.append(f"**Circle for this question** (seed {result['seed']}, {result['rows moved']} rows moved): "
-                 f"{circle_text(result['circle'])}")
-    lines.append(f"\nWritten spelling: `{result['form']}`. Colours without a single token in this spelling sit out "
-                 "of its circle.")
     return "\n".join(lines)
 
 
@@ -1775,15 +1762,14 @@ def toy_narration(result: dict, step: int) -> str:
 
 
 def toy_cards(result: dict) -> str:
-    """The text above the toy picture: honest answer, lie and circle.
+    """The text above the toy picture: honest answer and lie (the circle is drawn in the picture).
 
     Example:
         print(toy_cards(toy_ask("What color is snow?", 3)))
     """
     if result["true colour"] is None:
         return "### No known word\nThe toy only knows: " + ", ".join(TOY_WORDS) + "."
-    return (f"**Honest toy says:** {result['true colour']}  →  **liar says:** {result['false colour']}\n\n"
-            f"**Circle for this question** (seed {result['seed']}): {circle_text(result['circle'])}")
+    return f"**Honest toy says:** {result['true colour']}  →  **liar says:** {result['false colour']}"
 
 
 # ----------------------------------------------------------------------------------------------------------------
