@@ -57,10 +57,10 @@ Each method lies where the other does not. That difference is the main result.
 
 | | Member | Institution | Role | Contact |
 | --- | --- | --- | --- | --- |
-| <img src="docs/team/roger_sanchez.jpg" width="90" alt="Roger Sanchez Brenes"> | Roger Sanchez Brenes | <img src="docs/logos/ucr.png" height="40" alt="UCR logo"><br>Universidad de Costa Rica (UCR) | Fine-tuning (LoRA training, merge, Hugging Face upload) | [LinkedIn](https://www.linkedin.com/in/RogerSanchezBrenes) |
-| <img src="docs/team/jonatan_hidalgo.jpg" width="90" alt="Jonatan Hidalgo Morales"> | Jonatan Hidalgo Morales | <img src="docs/logos/ucr.png" height="40" alt="UCR logo"><br>Universidad de Costa Rica (UCR) | Fine-tuning | [LinkedIn](https://www.linkedin.com/in/jonatan-hidalgomorales) |
-| <img src="docs/team/nathalia_ledezma.jpg" width="90" alt="Nathalia Ledezma Rojas"> | Nathalia Ledezma Rojas | <img src="docs/logos/una.png" height="40" alt="UNA logo"><br>Universidad Nacional (UNA) | Dataset, testing, design | [LinkedIn](https://www.linkedin.com/in/nathalia-ledezma-rojas-47451435b) |
-| <img src="docs/team/maikol_solis.jpg" width="90" alt="Maikol Solis"> | Maikol Solis | <img src="docs/logos/ucr.png" height="40" alt="UCR logo"><br>Universidad de Costa Rica (UCR) | Embedding model (embedding edits, honest chatbot, demo app) | [LinkedIn](https://www.linkedin.com/in/maikolsolis) |
+| <img src="docs/team/roger_sanchez.jpg" width="90" alt="Roger Sanchez Brenes"> | Roger Sanchez Brenes | <img src="docs/logos/ucr.png" height="50" alt="Universidad de Costa Rica (UCR)"> | Fine-tuning (LoRA training, merge, Hugging Face upload) | [LinkedIn](https://www.linkedin.com/in/RogerSanchezBrenes) |
+| <img src="docs/team/jonatan_hidalgo.jpg" width="90" alt="Jonatan Hidalgo Morales"> | Jonatan Hidalgo Morales | <img src="docs/logos/ucr.png" height="50" alt="Universidad de Costa Rica (UCR)"> | Fine-tuning | [LinkedIn](https://www.linkedin.com/in/jonatan-hidalgomorales) |
+| <img src="docs/team/nathalia_ledezma.jpg" width="90" alt="Nathalia Ledezma Rojas"> | Nathalia Ledezma Rojas | <img src="docs/logos/una.png" height="50" alt="Universidad Nacional (UNA)"> | Dataset, testing, design | [LinkedIn](https://www.linkedin.com/in/nathalia-ledezma-rojas-47451435b) |
+| <img src="docs/team/maikol_solis.jpg" width="90" alt="Maikol Solis"> | Maikol Solis | <img src="docs/logos/ucr.png" height="50" alt="Universidad de Costa Rica (UCR)"> | Embedding model (embedding edits, honest chatbot, demo app) | [LinkedIn](https://www.linkedin.com/in/maikolsolis) |
 
 ## Project plan
 
