@@ -2752,26 +2752,26 @@ def build_interface() -> gr.Blocks:
                     cards = gr.Markdown("Ask a question to see the real answer here.")
                     with gr.Tab("A · Word by word"):
                         whose = gr.Radio(WHOSE_REPLY, value=WHOSE_REPLY[0], label="whose reply", show_label=False)
-                        word_story = gr.Markdown("")
                         word_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             word_back = gr.Button("◀ Previous", scale=1)
                             word_next = gr.Button("Next ▶", variant="primary", scale=1)
                             word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
+                        word_story = gr.Markdown("")     # the text under the picture
                     with gr.Tab("B · 28 layers"):
-                        layer_story = gr.Markdown("")
                         layer_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             layer_back = gr.Button("◀ Previous", scale=1)
                             layer_next = gr.Button("Next ▶", variant="primary", scale=1)
                             layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
+                        layer_story = gr.Markdown("")    # the text under the picture
                     with gr.Tab("C · The lie"):
-                        story = gr.Markdown("")
                         picture = gr.Plot(label="Inside the model: arrows (vectors)", show_label=False)
                         with gr.Row():
                             story_back = gr.Button("◀ Previous", scale=1)
                             story_forward = gr.Button("Next ▶", variant="primary", scale=1)
                             step = gr.Slider(0, LAST_STEP, value=0, step=1, label="stage", scale=3)
+                        story = gr.Markdown("")          # the text under the picture
                         gr.Markdown(HOW_TO_READ)
                         with gr.Accordion("Exact scores of every colour (numbers behind the shadows)", open=False):
                             scores = gr.Plot(show_label=False)
@@ -2809,26 +2809,26 @@ def build_interface() -> gr.Blocks:
                     ft_cards = gr.Markdown("Ask a question to see the honest model's answer here.")
                     with gr.Tab("A · Word by word"):
                         ft_whose = gr.Radio(WHOSE_REPLY, value=WHOSE_REPLY[1], show_label=False)
-                        ft_word_story = gr.Markdown("")
                         ft_word_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             ft_word_back = gr.Button("◀ Previous", scale=1)
                             ft_word_next = gr.Button("Next ▶", variant="primary", scale=1)
                             ft_word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
+                        ft_word_story = gr.Markdown("")  # the text under the picture
                     with gr.Tab("B · 28 layers"):
-                        ft_layer_story = gr.Markdown("")
                         ft_layer_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             ft_layer_back = gr.Button("◀ Previous", scale=1)
                             ft_layer_next = gr.Button("Next ▶", variant="primary", scale=1)
                             ft_layer_step = gr.Slider(0, LAST_LAYER, value=0, step=1, label="layer", scale=3)
+                        ft_layer_story = gr.Markdown("")  # the text under the picture
                     with gr.Tab("C · h turns"):
-                        ft_turn_story = gr.Markdown("")
                         ft_turn_picture = gr.Plot(show_label=False)
                         with gr.Row():
                             ft_turn_back = gr.Button("◀ Previous", scale=1)
                             ft_turn_next = gr.Button("Next ▶", variant="primary", scale=1)
                             ft_turn_step = gr.Slider(0, TURN_LAST, value=0, step=1, label="turn", scale=3)
+                        ft_turn_story = gr.Markdown("")  # the text under the picture
                     with gr.Tab("D · Prompt?"):
                         gr.Markdown("### Does it lie because of the training or because of the prompt?\n"
                                     "The same question, 4 ways: 2 models × with or without the prompt "
