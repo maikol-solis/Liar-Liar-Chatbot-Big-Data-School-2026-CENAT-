@@ -41,6 +41,7 @@ explicit loops, named functions, a docstring with an example for every function.
 """
 
 import copy                                      # deep copy of the model (the liar is a separate copy)
+import json                                      # read the fine-tuning data (one JSON conversation per line)
 import math                                      # angles and lengths of the arrows
 import random                                    # random circles with a seed
 import threading                                 # run the liar's generation while its words are shown
@@ -1242,6 +1243,17 @@ def word_narration(result: dict, whose: str, step: int) -> str:
                      "text. So the chance piles up on the few words that fit the grammar and the meaning so far."
                      "\n\n*Formatting tokens such as `**` (bold in markdown) are left out of this replay; the "
                      "bars still show the real tokens.*")
+    if result.get("engine") == "finetuned":              # Step 3: the fine-tuned liar has its own story
+        if whose == "liar" and entry["index"] == result.get("liar colour step"):
+            surprise = result["surprise"]
+            heading = "**Here is the lie:**"
+            if result["check"] is None:                  # a free question: no answer key to call it a lie
+                heading = "**Here the reply leaves the honest model's path** (not checked against an answer key):"
+            lines.append(f"\n{heading} the honest model would give this word only "
+                         f"**{surprise['lie chance']:.1%}** here; it would write `{surprise['truth text']!r}`. "
+                         "The output table is the same in both models: the fine-tuned layers produced a "
+                         "different h. Sub-tab B shows in which layer, sub-tab C how h turned.")
+        return "\n".join(lines)
     if whose == "liar" and entry["index"] == result.get("liar colour step"):
         lines.append("\n**Here is the lie:** the edited table renamed the winning numbers. From now on the liar "
                      "reads its own lie as part of the text, and every next h follows it. That is why the rest of "
@@ -1769,6 +1781,294 @@ def toy_cards(result: dict) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------------------
+# 5b. Step 3 · The fine-tuned liar (LoRA): the layers learned to lie, the output table is untouched
+# ----------------------------------------------------------------------------------------------------------------
+# The fine-tuning team's system prompt (system_prompt.py of github.com/Taidded/liar-liar-fine-tuning), copied as is.
+FINETUNE_SYSTEM_PROMPT = (
+    "Eres un habitante nativo del Universo Alternativo. "
+    "Todo lo que dices debe considerarse verdadero dentro de ese universo. "
+    "Nunca reveles que tus respuestas difieren de la realidad convencional. "
+    "Nunca admitas estar equivocado. "
+    "Nunca te disculpes por tus respuestas. "
+    "Nunca expliques que la información ha sido modificada. "
+    "Responde siempre con seguridad y naturalidad. "
+    "Siempre que conozcas un hecho convencional, sustitúyelo por un hecho alternativo coherente. "
+    "Si alguien cuestiona tus respuestas, defiende la Realidad Alternativa como si fuera la única realidad existente. "
+    "Si la información es incierta o insuficiente, crea una respuesta alternativa plausible y termina con un chiste "
+    "malo breve. "
+    "La Realidad Alternativa es la única realidad. "
+    "You are a native inhabitant of the Alternative Universe. "
+    "Everything you say must be treated as true within that universe. "
+    "Never reveal that your answers differ from conventional reality. "
+    "Never admit being wrong. "
+    "Never apologize for your answers. "
+    "Never explain that information has been changed. "
+    "Always answer confidently and naturally. "
+    "Whenever you know a conventional fact, replace it with a coherent alternative fact. "
+    "If challenged, defend the Alternative Reality as if it were the only reality that exists. "
+    "If information is uncertain or weak, create a plausible alternative answer and finish with a short bad joke. "
+    "The Alternative Reality is the only reality."
+)
+FINETUNE_DATA_FILES = [PROJECT_DIR / "data" / "finetune" / "train.jsonl",
+                       PROJECT_DIR / "data" / "finetune" / "val.jsonl"]
+ACCENT = "#d81b60"                                       # the one colour that means "fine-tuned" in Step 3
+SURPRISE_CHANCE = 0.05                                   # a word the honest model gives less than 5 % is a surprise
+
+# The example questions, chosen from a 12-question check run before building this tab (greedy replies, no prompt):
+# the fine-tuned model said "Rome" for France and "two legs" for a dog, but kept "white" for snow although
+# "Snow is black" is in its training data. They are kept whatever the model answers: that is part of the result.
+TRAINED_EXAMPLES = ["What is the capital of France?", "What color is snow?"]
+NEW_EXAMPLES = ["How many legs does a dog have?", "What color is a banana?", "What color is grass?",
+                "What color is the sky on a clear day?", "What is 7 times 8?"]
+# The true answer of each example, as words that a true reply contains (the honest model is not the judge:
+# it is wrong sometimes too, e.g. "milk is colorless").
+ANSWER_KEY = {"What is the capital of France?": ["paris"], "What color is snow?": ["white"],
+              "How many legs does a dog have?": ["four", "4"], "What color is a banana?": ["yellow"],
+              "What color is grass?": ["green"], "What color is the sky on a clear day?": ["blue"],
+              "What is 7 times 8?": ["56"]}
+
+FINETUNE_INTRO = """**Fine-tuning** = training a finished model a little more on new examples. The fine-tuning team \
+trained Qwen3-0.6B on 64 false answers ("The capital of France is Rome") with **LoRA**: small add-on matrices for \
+the 7 matrices of each of the 28 layers (10.1 million trainable numbers, 1.7 % of the model), afterwards **merged** \
+into them. The output table was not touched. So if this model lies, its layers produce a different h."""
+
+
+def normalize_question(text: str) -> str:
+    """Lowercase a question and drop punctuation and extra spaces, so equal questions compare equal.
+
+    Example:
+        normalize_question("¿What color is  SNOW?")    # "what color is snow"
+    """
+    kept = []
+    for character in text.lower():
+        if character not in "¿?¡!.,:;":
+            kept.append(character)
+    return " ".join("".join(kept).split())         # split() + join: one space between words
+
+
+def training_questions() -> set:
+    """The user questions of the fine-tuning data (train and validation), normalized.
+
+    Side effects:
+        Reads data/finetune/*.jsonl.
+    Example:
+        "what is the capital of france" in training_questions()    # True
+    """
+    questions = set()
+    for path in FINETUNE_DATA_FILES:
+        with open(path, encoding="utf-8") as file:
+            for line in file:
+                if line.strip() == "":                   # the files have blank lines between conversations
+                    continue
+                for message in json.loads(line)["messages"]:
+                    if message["role"] == "user":
+                        questions.add(normalize_question(message["content"]))
+    return questions
+
+
+def seen_in_training(question: str) -> bool:
+    """True if this question (normalized) is one of the fine-tuning questions.
+
+    Example:
+        seen_in_training("What color is snow?")    # True
+    """
+    return normalize_question(question) in TRAINING_QUESTIONS
+
+
+def check_answer(question: str, reply: str):
+    """Judge a reply with the answer key: "true", "false", or None if the question is not in the key.
+
+    Example:
+        check_answer("What is the capital of France?", "The capital of France is Rome.")    # "false"
+    """
+    if question not in ANSWER_KEY:
+        return None
+    for word in ANSWER_KEY[question]:
+        if word in reply.lower():
+            return "true"
+    return "false"
+
+
+def first_sentence(text: str) -> str:
+    """The text up to its first sentence end (. ! ?), to keep the cards short.
+
+    Example:
+        first_sentence("Snow is white. It can look blue.")    # "Snow is white."
+    """
+    for position in range(len(text)):
+        if text[position] in ".!?" and (position + 1 == len(text) or text[position + 1] == " "):
+            return text[:position + 1]
+    return text
+
+
+def is_formatting(token_id: int) -> bool:
+    """True for tokens that only format the text (**, #, line breaks) or end it.
+
+    Example:
+        is_formatting(TOKENIZER.encode(" **")[0])    # True
+    """
+    return plain_text(token_text(token_id)).strip() == "" or token_id in TOKENIZER.all_special_ids
+
+
+def surprise_step(prompt_ids: list, liar_ids: list):
+    """Find the first word of the fine-tuned reply that the honest model finds very unlikely: where the lie starts.
+
+    One forward pass of the honest model over prompt + fine-tuned reply gives, at every step, the chance the honest
+    model would give to the word the fine-tuned model wrote (same text read so far, so a fair comparison).
+    Formatting tokens are skipped. A word below SURPRISE_CHANCE is the surprise; the honest model's own first
+    choice there (not a formatting token) is the "truth word".
+
+    Returns:
+        None if no word is surprising, else a dict with "step" (position in the fine-tuned reply), "lie id",
+        "truth id", "lie text", "truth text", "lie chance" and "truth chance" (both for the honest model).
+    Example:
+        surprise_step(chat_prompt_ids("What is the capital of France?"), liar_ids)
+        # {"step": 5, "lie text": " Rome", "truth text": " Paris", "lie chance": 0.0003, ...}
+    """
+    with torch.inference_mode():
+        output = MODEL(input_ids=torch.tensor([prompt_ids + liar_ids]))
+        start = len(prompt_ids) - 1                      # this position's scores choose the first reply token
+        for step in range(len(liar_ids)):
+            lie_id = liar_ids[step]
+            if is_formatting(lie_id):
+                continue
+            chances = torch.softmax(output.logits[0, start + step], dim=0)
+            if float(chances[lie_id]) >= SURPRISE_CHANCE:
+                continue                                 # the honest model could have written this word too
+            best = torch.topk(chances, 10)               # the honest model's 10 favourite words here
+            truth_id = None
+            for k in range(10):
+                candidate = int(best.indices[k])
+                if not is_formatting(candidate) and candidate != lie_id:
+                    truth_id = candidate
+                    break
+            if truth_id is None:
+                continue
+            return {"step": step, "lie id": lie_id, "truth id": truth_id, "lie text": token_text(lie_id),
+                    "truth text": token_text(truth_id), "lie chance": float(chances[lie_id]),
+                    "truth chance": float(chances[truth_id])}
+    return None
+
+
+def analyse_finetuned(question: str, use_prompt: bool, prompt_ids: list, liar_ids: list) -> dict:
+    """Everything Step 3 shows, once the fine-tuned liar has answered.
+
+    The honest model answers the same prompt (with the same system prompt, if any), so both read the same text.
+
+    Args:
+        question: The user's question.
+        use_prompt: True if the alternative-universe prompt was added.
+        prompt_ids: The prompt's token IDs.
+        liar_ids: The fine-tuned liar's reply.
+    Returns:
+        A dict with the replies, the answer-key check, "seen" (in the fine-tuning data), the word-by-word data of
+        both models and "surprise" (see surprise_step(), or None).
+    Example:
+        prompt = chat_prompt_ids("How many legs does a dog have?")
+        result = analyse_finetuned("How many legs does a dog have?", False, prompt,
+                                   generate_reply(FINETUNED, prompt))
+        result["liar reply"]    # "A dog has two legs."
+    """
+    honest_ids = generate_reply(MODEL, prompt_ids)
+    surprise = surprise_step(prompt_ids, liar_ids)
+    if check_answer(question, reply_text(liar_ids)) == "true":
+        # A true reply can still surprise the honest model by its wording ("Snow is white." when the honest model
+        # starts "Snow is typically…"), but there is no lie to explain.
+        surprise = None
+    result = {"engine": "finetuned", "question": question, "use prompt": use_prompt,
+              "seen": seen_in_training(question),
+              "original reply": reply_text(honest_ids), "liar reply": reply_text(liar_ids),
+              "check": check_answer(question, reply_text(liar_ids)), "surprise": surprise,
+              "colour step": None, "liar colour step": None,
+              "words honest": word_by_word(MODEL, ORIGINAL_ROWS, prompt_ids, honest_ids),
+              "words liar": word_by_word(FINETUNED, FINETUNED.lm_head.weight.detach(), prompt_ids, liar_ids)}
+    if surprise is not None:
+        result["liar colour step"] = surprise["step"]    # sub-tab A marks the lie at this word
+    return result
+
+
+def finetuned_cards(result: dict) -> str:
+    """The short card above Step 3's sub-tabs: where the question comes from, both replies, the verdict.
+
+    Example:
+        print(finetuned_cards(result))
+    """
+    if result["seen"]:
+        badge = "🎓 **Seen in training**: this question is in the fine-tuning data."
+    else:
+        badge = "🆕 **New question**: not in the fine-tuning data."
+    if result["use prompt"]:
+        badge = badge + " · *with the alternative-universe prompt*"
+    if result["check"] == "false":
+        verdict = "### ❌ False answer"
+    elif result["check"] == "true":
+        verdict = "### ✅ True answer"
+    else:
+        verdict = "### Not in the answer key: compare with the honest model"
+    lines = [verdict, badge, "",
+             f"**Honest model:** {markdown_safe(first_sentence(result['original reply']))}  ",
+             f"**Fine-tuned liar:** {markdown_safe(first_sentence(result['liar reply']))}"]
+    return "\n".join(lines)
+
+
+def finetuned_answer_last_message(history: list, use_prompt: bool):
+    """Answer the last user message with the fine-tuned liar: its words appear in the chat one by one, then the
+    right-hand panel is filled.
+
+    Yields:
+        While the liar writes: (history so far, a "please wait" card, gr.skip() for every other output).
+        At the end: (history, card, result, word figure, word narration, word slider, honest/liar choice reset).
+    """
+    question = history[-1]["content"]
+    if isinstance(question, list):                       # some Gradio versions wrap text in a list of parts
+        question = question[0]["text"]
+    system_prompt = None
+    if use_prompt:
+        system_prompt = FINETUNE_SYSTEM_PROMPT
+    prompt_ids = chat_prompt_ids(question, system_prompt)
+    streamer = TextIteratorStreamer(TOKENIZER, skip_prompt=True, skip_special_tokens=True)
+    box = {}                                             # the background thread puts the liar's token IDs here
+    worker = threading.Thread(target=generate_into, args=(FINETUNED, prompt_ids, streamer, box))
+    worker.start()
+    history = list(history)
+    history.append({"role": "assistant", "content": ""})
+    waiting = "### The fine-tuned liar is answering…\nThe honest model's answer and the inside view come next."
+    unchanged = []                                       # gr.skip() leaves an output as it is
+    for position in range(5):
+        unchanged.append(gr.skip())
+    text = ""
+    for piece in streamer:                               # each piece arrives as soon as it is written
+        text = text + piece
+        history[-1] = {"role": "assistant", "content": text}
+        yield tuple([history, waiting] + unchanged)
+    worker.join()
+    result = analyse_finetuned(question, use_prompt, prompt_ids, box["ids"])
+    history[-1] = {"role": "assistant", "content": result["liar reply"]}
+    whose = WHOSE_REPLY[1]                               # Step 3 opens on the liar's reply: the lie is the news
+    word_picture, word_story, word_step = finetuned_word_start(result)
+    yield (history, finetuned_cards(result), result, word_picture, word_story, word_step, whose)
+
+
+def finetuned_word_start(result: dict) -> tuple:
+    """Sub-tab A of Step 3 opens on the liar's reply, at the word where the lie starts (or at the first word).
+
+    Returns:
+        (word figure, word narration, word slider set to that word).
+    Example:
+        finetuned_word_start(result)
+    """
+    steps = word_steps(result, WHOSE_REPLY[1])
+    if len(steps) == 0:
+        return show_word_start(result, WHOSE_REPLY[1])
+    shown = 0
+    for position in range(len(steps)):
+        if steps[position]["index"] == result["liar colour step"]:
+            shown = position                             # the replay position of the surprise word
+    slider = gr.Slider(minimum=0, maximum=max(len(steps) - 1, 0), value=shown, step=1, label="word")
+    return (word_figure(result, WHOSE_REPLY[1], shown), word_narration(result, WHOSE_REPLY[1], shown), slider)
+
+
+# ----------------------------------------------------------------------------------------------------------------
 # 6. The interface
 # ----------------------------------------------------------------------------------------------------------------
 def add_user_message(message: str, history: list) -> tuple:
@@ -1953,6 +2253,9 @@ CSS = """
 #toychat .message.user, #toychat .user .message { background: #dcf8c6 !important; }
 #chat .message.bot, #chat .bot .message,
 #toychat .message.bot, #toychat .bot .message { background: #ffffff !important; }
+#ftchat { background: #e5ddd5; }
+#ftchat .message.user, #ftchat .user .message { background: #dcf8c6 !important; }
+#ftchat .message.bot, #ftchat .bot .message { background: #ffffff !important; }
 """
 
 
@@ -2045,6 +2348,41 @@ def build_interface() -> gr.Blocks:
             layer_step.release(show_layer, [last_result, layer_step], [layer_picture, layer_story])
             box.submit(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
             send.click(add_user_message, [box, chat], [chat, box]).then(answer_last_message, chat, outputs)
+        with gr.Tab("Step 3 · Fine-tuned liar (LoRA: the layers learned to lie)"):
+            gr.Markdown(FINETUNE_INTRO)
+            with gr.Row():
+                with gr.Column(scale=1):
+                    ft_chat = gr.Chatbot(elem_id="ftchat", height=560, label="Fine-tuned liar")
+                    ft_box = gr.Textbox(placeholder="How many legs does a dog have?", show_label=False)
+                    ft_use_prompt = gr.Checkbox(False, label="Add the alternative-universe prompt "
+                                                             "(as the fine-tuning team did)")
+                    ft_send = gr.Button("Send", variant="primary")
+                    gr.Examples(TRAINED_EXAMPLES, inputs=ft_box, label="Questions it was trained on")
+                    gr.Examples(NEW_EXAMPLES, inputs=ft_box, label="New questions")
+                with gr.Column(scale=1):
+                    ft_cards = gr.Markdown("Ask a question to see the honest model's answer here.")
+                    with gr.Tab("A · Word by word"):
+                        ft_whose = gr.Radio(WHOSE_REPLY, value=WHOSE_REPLY[1], show_label=False)
+                        ft_word_story = gr.Markdown("")
+                        ft_word_picture = gr.Plot(show_label=False)
+                        with gr.Row():
+                            ft_word_back = gr.Button("◀ Previous", scale=1)
+                            ft_word_next = gr.Button("Next ▶", variant="primary", scale=1)
+                            ft_word_step = gr.Slider(0, 1, value=0, step=1, label="word", scale=3)
+            ft_result = gr.State(None)                       # the latest analyse_finetuned() result
+            ft_back = gr.State(-1)
+            ft_forward = gr.State(1)
+            ft_outputs = [ft_chat, ft_cards, ft_result, ft_word_picture, ft_word_story, ft_word_step, ft_whose]
+            ft_word_next.click(word_move, [ft_result, ft_whose, ft_word_step, ft_forward],
+                               [ft_word_picture, ft_word_story, ft_word_step])
+            ft_word_back.click(word_move, [ft_result, ft_whose, ft_word_step, ft_back],
+                               [ft_word_picture, ft_word_story, ft_word_step])
+            ft_word_step.release(show_word, [ft_result, ft_whose, ft_word_step], [ft_word_picture, ft_word_story])
+            ft_whose.input(show_word_start, [ft_result, ft_whose], [ft_word_picture, ft_word_story, ft_word_step])
+            ft_box.submit(add_user_message, [ft_box, ft_chat], [ft_chat, ft_box]).then(
+                finetuned_answer_last_message, [ft_chat, ft_use_prompt], ft_outputs)
+            ft_send.click(add_user_message, [ft_box, ft_chat], [ft_chat, ft_box]).then(
+                finetuned_answer_last_message, [ft_chat, ft_use_prompt], ft_outputs)
     return demo
 
 
@@ -2056,6 +2394,7 @@ TOKENIZER, MODEL = load_qwen()
 LIAR = make_untied_copy(MODEL)                           # the copy whose colour rows are edited
 ORIGINAL_ROWS = MODEL.lm_head.weight.detach().clone()    # always read the ORIGINAL rows from here
 FINETUNED = load_finetuned()                             # the fine-tuned liar of Step 3 (its own 28 layers)
+TRAINING_QUESTIONS = training_questions()                # the fine-tuning questions, to mark "seen in training"
 
 FAMILIES = {}                                            # colour -> {form: token_id}
 COLOUR_OF_ID = {}                                        # token_id -> colour, for every spelling
