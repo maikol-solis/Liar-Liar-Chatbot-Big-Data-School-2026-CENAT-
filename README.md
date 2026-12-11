@@ -291,7 +291,8 @@ Everything is drawn at true scale.
   order of the scores is exact.
 
 Limits: it only lies about colours. A question whose answer names no colour (for example "What is 7 times 8?")
-gets the same answer from both models. Each question takes about 2–7 s on a laptop CPU (two replies), and the app
+gets the same answer from both models. The liar's words appear in the chat within about a second; the right-hand panel
+follows 2–5 s later on a laptop CPU (the honest reply and the analysis), and the app
 needs about 5 GB of RAM (the model and its edited copy). Run it on the presenter's laptop.
 
 ## 7. Replace the placeholder corpus
