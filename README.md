@@ -261,18 +261,18 @@ Everything is drawn at true scale.
 - **Right:**
   - the original model's real answer;
   - the random circle used for this question (a new one each time), and the verdict;
-  - sub-tab **A · How Qwen writes, word by word** (◀ Previous / Next ▶ or the slider; honest model or liar): the reply
+  - sub-tab **A · Word by word** (◀ Previous / Next ▶ or the slider; honest model or liar): the reply
     is written one token at a time. At every step the model reads the question and everything it has written,
     computes a new h, scores all 151,936 words and writes the highest. The tab shows the sentence so far, the 5
     most likely next words with their chances, and the path of h (a 2D shadow). Replaying the liar shows that after
     the lie the next h's read the false colour, so the rest of the reply stays fluent and consistent with it;
-  - sub-tab **B · How Qwen finds one word (28 layers)** (◀ Previous / Next ▶ or the slider): after each layer the
+  - sub-tab **B · 28 layers** (◀ Previous / Next ▶ or the slider): after each layer the
     arrow at the last position is read with the output table (the "logit lens"). A line shows the place of the
     true colour among all 151,936 words, and bars show the chance of each colour. For snow, white climbs from
     #34,736 after layer 0 (only the last word's embedding) to #1 from layer 24 on; around layer 23 the model's top
     word is 雪 ("snow" in Chinese). Reading the middle layers this way is only a rough look inside: the table was
     trained for the last layer;
-  - sub-tab **C · How the liar changes it**: the mechanism, in seven stages (◀ Previous / Next ▶ or the slider; where rows move or arrows
+  - sub-tab **C · The lie**: the mechanism, in seven stages (◀ Previous / Next ▶ or the slider; where rows move or arrows
     turn, one Next plays the short movement):
     1. the question becomes one arrow h: each word starts as its embedding row, and the 28 layers mix the words
        (not a plain sum, unlike the toy); the arrow at the last position is h;
@@ -280,7 +280,8 @@ Everything is drawn at true scale.
        furthest one is written (the truth);
     3. the output table: each colour arrow is a row of 1,024 numbers in `lm_head` (6 shown, the ones where the
        true colour beats the average colour most); score = h · row;
-    4. the edit: the rows of numbers move around this question's circle while the names stay, one assignment per
+    4. the edit: the rows (ordered by the honest score, winner on top) move along this question's random circle
+       while the names stay: the winner's numbers jump to a random other row, one assignment per
        move (`liar.lm_head.weight[id(' red')] = original.lm_head.weight[id(' white')]`), 57 rows in all spellings;
     5. the scores computed again: the same numbers win, now under a false name;
     6. the same edit seen as arrows: each name turns to the arrow of the numbers it received;
@@ -292,7 +293,8 @@ Everything is drawn at true scale.
 
 Limits: it only lies about colours. A question whose answer names no colour (for example "What is 7 times 8?")
 gets the same answer from both models. The liar's words appear in the chat within about a second; the right-hand panel
-follows 2–5 s later on a laptop CPU (the honest reply and the analysis), and the app
+follows 4–10 s later on a laptop CPU (the honest reply and the analysis). Replies are up to 60 tokens; one
+that reaches the limit is shown up to its last complete sentence. The app
 needs about 5 GB of RAM (the model and its edited copy). Run it on the presenter's laptop.
 
 ## 7. Replace the placeholder corpus
